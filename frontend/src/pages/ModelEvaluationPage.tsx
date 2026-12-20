@@ -1,5 +1,6 @@
 import React from 'react';
 import { useLatestAnalysis, useEvaluationMetrics } from '../hooks/useHaorWatch';
+import { STUDY_AREA_SLUG } from '../lib/config';
 import { formatValidationStatus, formatDate } from '../lib/formatters';
 import { ScoreBarComparison } from '../components/evaluation/ScoreBarComparison';
 import { ConfusionMatrixCard } from '../components/evaluation/ConfusionMatrixCard';
@@ -21,7 +22,7 @@ import {
 } from 'lucide-react';
 
 export const ModelEvaluationPage: React.FC = () => {
-  const { data: analysis, isLoading: isAnalysisLoading } = useLatestAnalysis('pilot-haor');
+  const { data: analysis, isLoading: isAnalysisLoading } = useLatestAnalysis(STUDY_AREA_SLUG);
   const {
     data: metrics,
     isLoading: isMetricsLoading,

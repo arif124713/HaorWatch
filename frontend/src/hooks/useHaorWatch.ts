@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../lib/api-client';
+import { STUDY_AREA_SLUG } from '../lib/config';
 import { LayerKey, ReportLanguage } from '../types/api';
 
 export function useHealth() {
@@ -25,11 +26,15 @@ export function useStudyAreaDetail(slug: string | undefined) {
   });
 }
 
-export function useLatestAnalysis(slug: string | undefined = 'pilot-haor') {
+export function useLatestAnalysis(slug: string | undefined = STUDY_AREA_SLUG) {
   return useQuery({
     queryKey: ['analyses', 'latest', slug],
     queryFn: () => apiClient.getLatestAnalysis(slug),
     enabled: !!slug,
+    refetchInterval: (query) => {
+      const status = (query.state.data as { status?: string } | null | undefined)?.status;
+      return status === 'queued' || status === 'processing' ? 5000 : false;
+    },
   });
 }
 
@@ -62,6 +67,71 @@ export function useDataSources(analysisId: string | undefined) {
   return useQuery({
     queryKey: ['analyses', analysisId, 'sources'],
     queryFn: () => (analysisId ? apiClient.getDataSources(analysisId) : null),
+    enabled: !!analysisId,
+  });
+}
+
+export function useAnalysesList(slug: string | undefined = STUDY_AREA_SLUG, limit = 50) {
+  return useQuery({
+    queryKey: ['analyses', 'list', slug, limit],
+    queryFn: () => apiClient.getAnalysesList(slug, limit),
+    enabled: !!slug,
+  });
+}
+
+export function useAnalysisDetail(analysisId: string | undefined) {
+  return useQuery({
+    queryKey: ['analyses', analysisId],
+    queryFn: () => (analysisId ? apiClient.getAnalysisDetail(analysisId) : null),
+    enabled: !!analysisId,
+  });
+}
+
+export function useTimeline(slug: string | undefined = STUDY_AREA_SLUG) {
+  return useQuery({
+    queryKey: ['timeline', slug],
+    queryFn: () => apiClient.getTimeline(slug),
+    enabled: !!slug,
+  });
+}
+
+export function useHistorySummary(slug: string | undefined = STUDY_AREA_SLUG) {
+  return useQuery({
+    queryKey: ['history-summary', slug],
+    queryFn: () => apiClient.getHistorySummary(slug),
+    enabled: !!slug,
+  });
+}
+
+export function useComparison(comparisonId: string | undefined) {
+  return useQuery({
+    queryKey: ['comparison', comparisonId],
+    queryFn: () => (comparisonId ? apiClient.getComparison(comparisonId) : null),
+    enabled: !!comparisonId,
+  });
+}
+
+export function useComparisonLayers(comparisonId: string | undefined) {
+  return useQuery({
+    queryKey: ['comparison', comparisonId, 'layers'],
+    queryFn: () => (comparisonId ? apiClient.getComparisonLayers(comparisonId) : null),
+    enabled: !!comparisonId,
+    staleTime: Infinity,
+  });
+}
+
+export function useAssetExposures(analysisId: string | undefined) {
+  return useQuery({
+    queryKey: ['analyses', analysisId, 'exposures'],
+    queryFn: () => (analysisId ? apiClient.getAssetExposures(analysisId) : null),
+    enabled: !!analysisId,
+  });
+}
+
+export function useRegionSummary(analysisId: string | undefined) {
+  return useQuery({
+    queryKey: ['analyses', analysisId, 'regions'],
+    queryFn: () => (analysisId ? apiClient.getRegionSummary(analysisId) : null),
     enabled: !!analysisId,
   });
 }

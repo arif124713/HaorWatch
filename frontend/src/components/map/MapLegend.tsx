@@ -3,6 +3,7 @@ import { Layers, ShieldCheck } from 'lucide-react';
 import { LayerCatalogueItem, LayerKey } from '../../types/api';
 import { LayerState } from './LayerDrawer';
 import { formatArea } from '../../lib/formatters';
+import { layerStyleToken } from '../../lib/layer-styles';
 
 interface MapLegendProps {
   layers: LayerCatalogueItem[];
@@ -14,36 +15,9 @@ export const MapLegend: React.FC<MapLegendProps> = ({ layers, layerStates }) => 
     (l) => l.available && layerStates[l.layer_key]?.visible
   );
 
-  const getSwatch = (key: LayerKey) => {
-    switch (key) {
-      case 'study_area':
-        return (
-          <span className="h-2.5 w-4 shrink-0 rounded-xs border-2 border-dashed border-stone-900 bg-transparent" />
-        );
-      case 'ml_flood':
-        return (
-          <span className="h-2.5 w-4 shrink-0 rounded-xs border border-sky-700 bg-[#0284C7] opacity-90" />
-        );
-      case 'baseline_flood':
-        return (
-          <span className="h-2.5 w-4 shrink-0 rounded-xs border border-dashed border-indigo-700 bg-[#6366F1] opacity-90" />
-        );
-      case 'agricultural_exposure':
-        return (
-          <span className="h-2.5 w-4 shrink-0 rounded-xs border border-amber-700 bg-[#D97706] opacity-90" />
-        );
-      case 'permanent_water':
-        return (
-          <span className="h-2.5 w-4 shrink-0 rounded-xs border border-blue-900 bg-[#1E40AF] opacity-90" />
-        );
-      case 'validation_reference':
-        return (
-          <span className="h-2.5 w-4 shrink-0 rounded-xs border-2 border-emerald-600 bg-transparent" />
-        );
-      default:
-        return <span className="h-2.5 w-4 shrink-0 rounded-xs bg-stone-400" />;
-    }
-  };
+  const getSwatch = (key: LayerKey) => (
+    <span className={`h-2.5 w-4 shrink-0 rounded-xs ${layerStyleToken(key).swatchClass}`} />
+  );
 
   return (
     <div className="absolute bottom-6 left-4 z-[1000] flex flex-col gap-2 max-w-sm pointer-events-auto">

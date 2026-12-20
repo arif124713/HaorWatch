@@ -1,11 +1,15 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { MapContainer, TileLayer, GeoJSON, useMap } from 'react-leaflet';
 import {
+  useAnalysisDetail,
   useLatestAnalysis,
   useStudyAreaDetail,
   useLayerCatalogue,
   useLayerGeoJson,
 } from '../hooks/useHaorWatch';
+import { STUDY_AREA_SLUG } from '../lib/config';
 import { LayerDrawer, LayerState } from '../components/map/LayerDrawer';
 import { BasemapSwitcher, BasemapType } from '../components/map/BasemapSwitcher';
 import { MethodComparisonBar } from '../components/map/MethodComparisonBar';
@@ -13,6 +17,9 @@ import { SplitCurtainSlider } from '../components/map/SplitCurtainSlider';
 import { MapLegend } from '../components/map/MapLegend';
 import { FeatureInspector } from '../components/map/FeatureInspector';
 import { MapControls } from '../components/map/MapControls';
+import { ConfidencePanel } from '../components/map/ConfidencePanel';
+import { leafletStyleFor } from '../lib/layer-styles';
+import { AlertTriangle, X } from 'lucide-react';
 import { Skeleton } from '../components/ui/Skeleton';
 import { ErrorState } from '../components/ui/ErrorState';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -90,6 +97,7 @@ interface MapLayerItemProps {
   state: LayerState;
   onSelectFeature: (props: GeoJsonFeatureProperties) => void;
   selectedProperties: GeoJsonFeatureProperties | null;
+  onLayerError?: (layerKey: LayerKey, message: string) => void;
 }
 
 const MapLayerItem: React.FC<MapLayerItemProps> = ({
@@ -98,9 +106,16 @@ const MapLayerItem: React.FC<MapLayerItemProps> = ({
   state,
   onSelectFeature,
   selectedProperties,
+  onLayerError,
 }) => {
   // Only query GeoJSON when the layer is actively toggled visible
-  const { data: geojson } = useLayerGeoJson(analysisId, layerKey, state.visible);
+  const { data: geojson, error: layerError } = useLayerGeoJson(analysisId, layerKey, state.visible);
+
+  useEffect(() => {
+    if (layerError) {
+      onLayerError?.(layerKey, (layerError as Error).message);
+    }
+  }, [layerError, layerKey, onLayerError]);
 
   if (!state.visible || !geojson) {
     return null;
@@ -110,61 +125,7 @@ const MapLayerItem: React.FC<MapLayerItemProps> = ({
     const isSelected =
       selectedProperties?.layer_key === layerKey &&
       selectedProperties?.area_km2 === feature?.properties?.area_km2;
-
-    const baseWeight = isSelected ? 3 : 1.5;
-
-    switch (layerKey) {
-      case 'study_area':
-        return {
-          color: '#111827',
-          weight: isSelected ? 3 : 2,
-          dashArray: '5, 5',
-          fillColor: '#111827',
-          fillOpacity: 0,
-        };
-      case 'ml_flood':
-        return {
-          color: isSelected ? '#0369A1' : '#0284C7',
-          weight: baseWeight,
-          fillColor: '#0284C7',
-          fillOpacity: 0.55 * state.opacity,
-        };
-      case 'baseline_flood':
-        return {
-          color: isSelected ? '#4338CA' : '#6366F1',
-          weight: baseWeight,
-          dashArray: '4, 4',
-          fillColor: '#6366F1',
-          fillOpacity: 0.45 * state.opacity,
-        };
-      case 'agricultural_exposure':
-        return {
-          color: isSelected ? '#B45309' : '#D97706',
-          weight: baseWeight,
-          fillColor: '#D97706',
-          fillOpacity: 0.65 * state.opacity,
-        };
-      case 'permanent_water':
-        return {
-          color: '#1E40AF',
-          weight: baseWeight,
-          fillColor: '#1E40AF',
-          fillOpacity: 0.45 * state.opacity,
-        };
-      case 'validation_reference':
-        return {
-          color: '#059669',
-          weight: 2,
-          fillColor: 'transparent',
-          fillOpacity: 0,
-        };
-      default:
-        return {
-          color: '#6B7280',
-          weight: 1,
-          fillOpacity: 0.3 * state.opacity,
-        };
-    }
+    return leafletStyleFor(layerKey, state.opacity, isSelected);
   };
 
   const paneName =
@@ -202,14 +163,21 @@ const MapLayerItem: React.FC<MapLayerItemProps> = ({
 export const MapExplorerPage: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const {
-    data: analysis,
-    isLoading: isAnalysisLoading,
-    error: analysisError,
-    refetch: refetchAnalysis,
-  } = useLatestAnalysis('pilot-haor');
+  const [searchParams] = useSearchParams();
+  const requestedAnalysisId = searchParams.get('analysis') || undefined;
+  const latestQuery = useLatestAnalysis(STUDY_AREA_SLUG);
+  const detailQuery = useAnalysisDetail(requestedAnalysisId);
+  const analysis = requestedAnalysisId ? detailQuery.data : latestQuery.data;
+  const isAnalysisLoading = requestedAnalysisId ? detailQuery.isLoading : latestQuery.isLoading;
+  const analysisError = requestedAnalysisId ? detailQuery.error : latestQuery.error;
+  const refetchAnalysis = requestedAnalysisId ? detailQuery.refetch : latestQuery.refetch;
+  const queryClient = useQueryClient();
+  const [layerErrors, setLayerErrors] = useState<Record<string, string>>({});
+  const handleLayerError = useCallback((layerKey: string, message: string) => {
+    setLayerErrors((prev) => (prev[layerKey] === message ? prev : { ...prev, [layerKey]: message }));
+  }, []);
 
-  const { data: studyArea } = useStudyAreaDetail('pilot-haor');
+  const { data: studyArea } = useStudyAreaDetail(STUDY_AREA_SLUG);
   const { data: catalogue, isLoading: isCatalogueLoading } = useLayerCatalogue(analysis?.id);
 
   const [basemap, setBasemap] = useState<BasemapType>('atlas');
@@ -225,6 +193,10 @@ export const MapExplorerPage: React.FC = () => {
     baseline_flood: { visible: false, opacity: 0.45 },
     permanent_water: { visible: false, opacity: 0.45 },
     validation_reference: { visible: false, opacity: 1 },
+    valid_coverage: { visible: false, opacity: 0.5 },
+    high_confidence_water: { visible: false, opacity: 0.7 },
+    low_confidence_prediction: { visible: false, opacity: 0.5 },
+    model_disagreement: { visible: false, opacity: 0.5 },
   });
 
   // Toggle Layer Visibility
@@ -349,7 +321,7 @@ export const MapExplorerPage: React.FC = () => {
         {basemap === 'atlas' ? (
           <TileLayer
             key="atlas-basemap"
-            url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
+            url={`https://tile.openstreetmap.org/{z}/{x}/{y}.png`}
             maxZoom={19}
           />
         ) : (
@@ -376,8 +348,11 @@ export const MapExplorerPage: React.FC = () => {
             state={layerStates[layer.layer_key] || { visible: false, opacity: 0.6 }}
             onSelectFeature={(props) => setSelectedProperties(props)}
             selectedProperties={selectedProperties}
+            onLayerError={handleLayerError}
           />
         ))}
+
+        <MapControls bounds={bounds} />
       </MapContainer>
 
       {/* 2. Top-Left Collapsible Layer Drawer */}
@@ -405,7 +380,6 @@ export const MapExplorerPage: React.FC = () => {
 
       {/* 4. Right-Side Custom Zoom & Reset Extent Controls */}
       <div className="absolute right-4 top-20 z-[1000]">
-        <MapControls bounds={bounds} />
       </div>
 
       {/* 5. Interactive Split-Curtain Slider (Active in Compare Mode) */}
@@ -422,6 +396,41 @@ export const MapExplorerPage: React.FC = () => {
         layers={catalogue.layers}
         layerStates={layerStates}
       />
+
+      {/* Confidence summary (Feature B) */}
+      <ConfidencePanel analysis={analysis} catalogue={catalogue} />
+
+      {/* Layer-specific load failures (non-blocking: map stays usable) */}
+      {Object.keys(layerErrors).length > 0 && (
+        <div
+          role="alert"
+          className="absolute bottom-6 left-1/2 z-[1000] flex w-[min(92vw,34rem)] -translate-x-1/2 items-start gap-2 rounded-lg border border-red-200 bg-white/95 px-3 py-2 text-xs text-red-900 shadow-md backdrop-blur-xs"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <strong>Some layers failed to load:</strong>{' '}
+            {Object.entries(layerErrors).map(([key, msg]) => `${key} (${msg})`).join('; ')}
+            <button
+              type="button"
+              className="ml-2 font-bold underline"
+              onClick={() => {
+                setLayerErrors({});
+                queryClient.invalidateQueries({ queryKey: ['analyses', analysis.id, 'layers'] });
+              }}
+            >
+              Retry layers
+            </button>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss layer errors"
+            className="rounded p-0.5 hover:bg-red-50"
+            onClick={() => setLayerErrors({})}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* 7. Bottom-Right Feature Inspector Card */}
       <FeatureInspector

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useLatestAnalysis, useStudyAreaDetail } from '../hooks/useHaorWatch';
+import { STUDY_AREA_SLUG } from '../lib/config';
 import { MiniOverviewMap } from '../components/map/MiniOverviewMap';
 import { KpiCard } from '../components/ui/KpiCard';
 import { Badge } from '../components/ui/Badge';
@@ -7,6 +8,7 @@ import { Skeleton } from '../components/ui/Skeleton';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../components/ui/ErrorState';
 import { BanglaBriefingStrip } from '../components/overview/BanglaBriefingStrip';
+import { AnalysisRunnerCard } from '../components/overview/AnalysisRunnerCard';
 import {
   formatArea,
   formatPercent,
@@ -33,9 +35,9 @@ export const OverviewPage: React.FC = () => {
     isLoading: isAnalysisLoading,
     error: analysisError,
     refetch: refetchAnalysis,
-  } = useLatestAnalysis('pilot-haor');
+  } = useLatestAnalysis(STUDY_AREA_SLUG);
 
-  const { data: studyArea } = useStudyAreaDetail('pilot-haor');
+  const { data: studyArea } = useStudyAreaDetail(STUDY_AREA_SLUG);
 
   // Loading Skeleton State
   if (isAnalysisLoading) {
@@ -112,10 +114,7 @@ export const OverviewPage: React.FC = () => {
               alt="HaorWatch AI Official Project Logo"
               className="h-full w-full object-contain"
             />
-            <span className="absolute -bottom-1 -right-1 flex h-4 w-4">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-              <span className="relative inline-flex h-4 w-4 rounded-full bg-emerald-500 border-2 border-white" />
-            </span>
+
           </div>
 
           <div>
@@ -170,6 +169,8 @@ export const OverviewPage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      <AnalysisRunnerCard slug="hakaluki-haor" />
 
       {/* Asymmetric 60/40 Hero Split */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">

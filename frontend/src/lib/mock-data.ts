@@ -1,17 +1,25 @@
 import {
+  AdminRegionOut,
   AnalysisDetail,
+  AssetCatalogueItem,
+  AssetExposureListResponse,
+  ComparisonLayersResponse,
+  ComparisonResponse,
   DataSourcesResponse,
   EvaluationMetricsResponse,
   HealthResponse,
+  HistorySummaryResponse,
   LayerCatalogueResponse,
   LayerGeoJsonResponse,
+  RegionSummaryResponse,
   ReportResponse,
   StudyAreaSummary,
+  TimelineResponse,
 } from '../types/api';
 
 export const MOCK_STUDY_AREA: StudyAreaSummary = {
   id: '7b80a221-50e4-4a41-b8cf-862dcf9c4001',
-  slug: 'pilot-haor',
+  slug: 'hakaluki-haor',
   name: 'Hakaluki Haor, Sylhet',
   division: 'Sylhet',
   districts: ['Moulvibazar', 'Sylhet'],
@@ -24,7 +32,7 @@ export const MOCK_STUDY_AREA: StudyAreaSummary = {
 export const MOCK_LATEST_ANALYSIS: AnalysisDetail = {
   id: '9f23a887-c812-4cf4-91b6-d2459e4b7891',
   study_area: {
-    slug: 'pilot-haor',
+    slug: 'hakaluki-haor',
     name: 'Hakaluki Haor, Sylhet',
   },
   status: 'completed',
@@ -70,6 +78,41 @@ export const MOCK_LATEST_ANALYSIS: AnalysisDetail = {
     'baseline_flood',
     'agricultural_exposure',
   ],
+  // Demo-fixture processing config (live backend returns the real block on
+  // analysis detail). Confidence summary mirrors Feature B products.
+  processing_config: {
+    observation: {
+      type: 'temporal_composite',
+      compositing_method: 'mean',
+      image_count: 3,
+      value_domain: 'dB',
+    },
+    ml: {
+      model_version: '0.1.0',
+      probability_threshold: 0.4,
+      checkpoint_sha256: 'demo-fixture',
+      confidence_summary: {
+        threshold: 0.4,
+        category_areas_km2: {
+          high_confidence_water: 61.2,
+          intermediate_water: 12.4,
+          low_confidence_water: 4.1,
+          low_confidence_non_water: 9.8,
+          high_confidence_non_water: 88.0,
+          unobserved: 5.65,
+        },
+        distribution: {
+          bins: 10,
+          bin_counts: [880, 98, 41, 61, 82, 124, 180, 240, 310, 460],
+        },
+        terminology_note: 'Prediction scores are model confidence scores, not calibrated probabilities.',
+      },
+      disagreement_summary: {
+        disagreement_area_km2: 18.9,
+        disagreement_fraction_of_valid: 0.104,
+      },
+    },
+  },
 };
 
 export const MOCK_LAYER_CATALOGUE: LayerCatalogueResponse = {
@@ -472,4 +515,201 @@ export const MOCK_HEALTH: HealthResponse = {
   service: 'haorwatch-api',
   version: '0.1.0',
   timestamp: new Date().toISOString(),
+};
+
+// ---- Feature A–E demo fixtures (served ONLY in explicit mock mode) ---------
+
+const DEMO_EARLIER_ID = '9f23a887-c812-4cf4-91b6-d2459e4b7892';
+const DEMO_COMPARISON_ID = '00000000-0000-0000-0000-0000000000c1';
+
+export const MOCK_TIMELINE: TimelineResponse = {
+  study_area_slug: 'hakaluki-haor',
+  points: [
+    {
+      analysis_id: DEMO_EARLIER_ID, status: 'completed',
+      observation_start: '2026-04-17T06:00:00Z', observation_end: '2026-04-29T18:00:00Z',
+      observation_reference: '2026-04-29T18:00:00Z', observation_type: 'temporal_composite',
+      model_version: '0.1.0', validation_status: 'internal_test_only',
+      permanent_water_mask_applied: true,
+      detected_flood_area_km2: 62.4, baseline_flood_area_km2: 58.1,
+      potentially_exposed_agricultural_area_km2: 21.7,
+      valid_pixel_count: 1809000, nodata_pixel_count: 6500,
+      quality_status: 'observed', warnings: [],
+    },
+    {
+      analysis_id: MOCK_LATEST_ANALYSIS.id, status: 'completed',
+      observation_start: MOCK_LATEST_ANALYSIS.observation_start,
+      observation_end: MOCK_LATEST_ANALYSIS.observation_end,
+      observation_reference: MOCK_LATEST_ANALYSIS.observation_end,
+      observation_type: 'temporal_composite',
+      model_version: '0.1.0', validation_status: 'internal_test_only',
+      permanent_water_mask_applied: false,
+      detected_flood_area_km2: 84.62, baseline_flood_area_km2: 78.4,
+      potentially_exposed_agricultural_area_km2: 31.25,
+      valid_pixel_count: 1811500, nodata_pixel_count: 1240,
+      quality_status: 'observed', warnings: ['permanent_water_mask_not_applied'],
+    },
+  ],
+  observation_count: 2,
+  mixed_observation_types: false,
+  observation_types: ['temporal_composite'],
+  gaps: [{ from_analysis_id: DEMO_EARLIER_ID, to_analysis_id: MOCK_LATEST_ANALYSIS.id, gap_days: 2 }],
+  max_gap_days: 2,
+  latest_observation_reference: MOCK_LATEST_ANALYSIS.observation_end,
+  freshness_days: 220,
+  is_stale: true,
+  warnings: [],
+  note: 'Demo fixture timeline. Points are real persisted observations only; missing observations are never interpolated.',
+};
+
+export const MOCK_HISTORY_SUMMARY: HistorySummaryResponse = {
+  study_area_slug: 'hakaluki-haor',
+  observation_count: 2,
+  first_observation_reference: '2026-04-29T18:00:00Z',
+  latest_observation_reference: MOCK_LATEST_ANALYSIS.observation_end,
+  freshness_days: 220,
+  is_stale: true,
+  observation_type_counts: { temporal_composite: 2 },
+  model_version_counts: { '0.1.0': 2 },
+  quality_status_counts: { observed: 2 },
+  gaps: MOCK_TIMELINE.gaps,
+  max_gap_days: 2,
+  monthly: [
+    { month: '2026-04', observation_count: 1, mean_detected_flood_area_km2: 62.4, mean_potentially_exposed_agricultural_area_km2: 21.7 },
+    { month: '2026-05', observation_count: 1, mean_detected_flood_area_km2: 84.62, mean_potentially_exposed_agricultural_area_km2: 31.25 },
+  ],
+  warnings: [],
+  note: 'Demo fixture summary.',
+};
+
+export const MOCK_COMPARISON: ComparisonResponse = {
+  comparison_id: DEMO_COMPARISON_ID,
+  study_area_id: MOCK_STUDY_AREA.id,
+  earlier_analysis_id: DEMO_EARLIER_ID,
+  later_analysis_id: MOCK_LATEST_ANALYSIS.id,
+  status: 'completed',
+  earlier_observation_end: '2026-04-29T18:00:00Z',
+  later_observation_end: MOCK_LATEST_ANALYSIS.observation_end,
+  earlier_model_version: '0.1.0',
+  later_model_version: '0.1.0',
+  earlier_flood_area_km2: 62.4,
+  later_flood_area_km2: 84.62,
+  newly_detected_area_km2: 26.1,
+  retreat_area_km2: 3.88,
+  persistent_area_km2: 58.52,
+  net_change_km2: 22.22,
+  percent_change: 35.6,
+  jointly_observed_fraction: 0.996,
+  category_areas_km2: {
+    persistent_water: 58.52, newly_detected_water: 26.1, water_retreat: 3.88,
+    stable_non_water: 88.9, unobserved: 0.75,
+  },
+  available_layers: ['persistent_water', 'newly_detected_water', 'water_retreat'],
+  limitations: ['Demo fixture comparison values.'],
+  methodology: 'Demo fixture. Pixel-wise comparison of thresholded ML masks on jointly observed pixels.',
+  grid: { crs: 'EPSG:32646', width: 1400, height: 1400, resolution_m: 10 },
+  created_at: '2026-05-14T03:00:00Z',
+};
+
+export const MOCK_COMPARISON_LAYERS: ComparisonLayersResponse = {
+  comparison_id: DEMO_COMPARISON_ID,
+  layers: [
+    {
+      layer_key: 'persistent_water', display_name: 'Persistent Water', available: true,
+      format: 'geojson', area_km2: 58.52, feature_count: 1, source_date: '2026-05-13',
+      model_version: '0.1.0', description: 'Detected water in both observations.',
+      geometry: MOCK_GEOJSON_LAYERS.ml_flood.features[0].geometry,
+    },
+    {
+      layer_key: 'newly_detected_water', display_name: 'Newly Detected Water', available: true,
+      format: 'geojson', area_km2: 26.1, feature_count: 1, source_date: '2026-05-13',
+      model_version: '0.1.0', description: 'Later water, earlier non-water.',
+      geometry: MOCK_GEOJSON_LAYERS.baseline_flood.features[0].geometry,
+    },
+    {
+      layer_key: 'water_retreat', display_name: 'Water Retreat', available: true,
+      format: 'geojson', area_km2: 3.88, feature_count: 1, source_date: '2026-05-13',
+      model_version: '0.1.0', description: 'Earlier water, later non-water.',
+      geometry: MOCK_GEOJSON_LAYERS.agricultural_exposure.features[0].geometry,
+    },
+    {
+      layer_key: 'unobserved', display_name: 'Unobserved', available: false,
+      format: 'geojson', area_km2: null, feature_count: null, source_date: null,
+      model_version: null, description: 'No jointly-observed unobserved polygon in demo fixture.',
+    },
+  ],
+};
+
+export const MOCK_ASSETS: AssetCatalogueItem[] = [
+  { id: null, asset_id: 'synthetic-village-1', asset_type: 'settlement_polygon', name: 'SYNTHETIC Village 1', dataset_key: 'synthetic-test', source_attribution: 'Demo fixture only', source_url: null },
+  { id: null, asset_id: 'synthetic-road-1', asset_type: 'road', name: 'SYNTHETIC Road 1', dataset_key: 'synthetic-test', source_attribution: 'Demo fixture only', source_url: null },
+  { id: null, asset_id: 'synthetic-school-1', asset_type: 'school', name: 'SYNTHETIC School 1', dataset_key: 'synthetic-test', source_attribution: 'Demo fixture only', source_url: null },
+];
+
+export const MOCK_ASSET_EXPOSURES: AssetExposureListResponse = {
+  analysis_id: MOCK_LATEST_ANALYSIS.id,
+  study_area_slug: 'hakaluki-haor',
+  observation_end: MOCK_LATEST_ANALYSIS.observation_end,
+  assets: [
+    {
+      asset_id: 'synthetic-village-1', asset_type: 'settlement_polygon', name: 'SYNTHETIC Village 1',
+      geometry_kind: 'Polygon', intersects_detected_water: true,
+      asset_area_km2: 4.2, area_within_aoi_km2: 4.2, intersected_area_km2: 1.8,
+      intersected_fraction: 0.43, asset_length_km: null, intersected_length_km: null,
+      intersected_length_fraction: null, distance_to_detected_water_m: null,
+      within_aoi: true, partially_outside_aoi: false,
+      method: 'Demo fixture values; geometric intersection with detected water only.',
+    },
+    {
+      asset_id: 'synthetic-road-1', asset_type: 'road', name: 'SYNTHETIC Road 1',
+      geometry_kind: 'LineString', intersects_detected_water: true,
+      asset_area_km2: null, area_within_aoi_km2: null, intersected_area_km2: null,
+      intersected_fraction: null, asset_length_km: 4.4, intersected_length_km: 1.9,
+      intersected_length_fraction: 0.43, distance_to_detected_water_m: null,
+      within_aoi: true, partially_outside_aoi: false,
+      method: 'Demo fixture values.',
+    },
+    {
+      asset_id: 'synthetic-school-1', asset_type: 'school', name: 'SYNTHETIC School 1',
+      geometry_kind: 'Point', intersects_detected_water: false,
+      asset_area_km2: null, area_within_aoi_km2: null, intersected_area_km2: null,
+      intersected_fraction: null, asset_length_km: null, intersected_length_km: null,
+      intersected_length_fraction: null, distance_to_detected_water_m: 340,
+      within_aoi: true, partially_outside_aoi: false,
+      method: 'Demo fixture values.',
+    },
+  ],
+  summary: { total_assets: 3, intersected_assets: 2, unknown_assets: 0, by_type: { settlement_polygon: 1, road: 1, school: 1 } },
+  note: 'Demo fixture exposures. Intersection indicates potential exposure only — not damage, not population impact.',
+};
+
+export const MOCK_REGIONS: AdminRegionOut[] = [
+  { id: null, region_code: 'SYN-UPZ-1', region_name: 'SYNTHETIC Upazila 1', admin_level: 'upazila', dataset_key: 'synthetic-regions', source_attribution: 'Demo fixture only', source_url: null },
+  { id: null, region_code: 'SYN-UNI-1', region_name: 'SYNTHETIC Union 1', admin_level: 'union', dataset_key: 'synthetic-regions', source_attribution: 'Demo fixture only', source_url: null },
+];
+
+export const MOCK_REGION_SUMMARY: RegionSummaryResponse = {
+  analysis_id: MOCK_LATEST_ANALYSIS.id,
+  study_area_slug: 'hakaluki-haor',
+  observation_end: MOCK_LATEST_ANALYSIS.observation_end,
+  regions: [
+    {
+      region_code: 'SYN-UPZ-1', region_name: 'SYNTHETIC Upazila 1', admin_level: 'upazila',
+      total_area_km2: 40.0, area_within_aoi_km2: 40.0, aoi_coverage_fraction: 1.0,
+      partially_covered_by_aoi: false, detected_water_area_km2: 18.4,
+      potentially_exposed_cropland_area_km2: 6.9, valid_observed_area_km2: 39.6,
+      unobserved_area_km2: 0.4, detected_water_share_of_aoi_overlap_percent: 46.0,
+      potentially_exposed_share_of_aoi_overlap_percent: 17.3,
+    },
+    {
+      region_code: 'SYN-UNI-1', region_name: 'SYNTHETIC Union 1', admin_level: 'union',
+      total_area_km2: 35.0, area_within_aoi_km2: 12.0, aoi_coverage_fraction: 0.34,
+      partially_covered_by_aoi: true, detected_water_area_km2: 4.1,
+      potentially_exposed_cropland_area_km2: 1.2, valid_observed_area_km2: null,
+      unobserved_area_km2: null, detected_water_share_of_aoi_overlap_percent: 34.2,
+      potentially_exposed_share_of_aoi_overlap_percent: 10.0,
+    },
+  ],
+  dataset_keys: ['synthetic-regions'],
+  note: 'Demo fixture region summary (synthetic regions, not real Bangladesh boundaries).',
 };

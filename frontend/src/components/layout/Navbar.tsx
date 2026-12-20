@@ -5,7 +5,10 @@ export const Navbar: React.FC = () => {
   const navItems = [
     { to: '/', label: 'Overview' },
     { to: '/map', label: 'Map' },
-    { to: '/evaluation', label: 'Model Evaluation' },
+    { to: '/change', label: 'Change' },
+    { to: '/timeline', label: 'Timeline' },
+    { to: '/exposure', label: 'Exposure' },
+    { to: '/evaluation', label: 'Evaluation' },
     { to: '/methodology', label: 'Methodology' },
     { to: '/report', label: 'Report' },
   ];
@@ -58,11 +61,10 @@ export const Navbar: React.FC = () => {
 
         {/* Right: Cartographic Coordinate & Telemetry Ribbon (Balanced Proportions) */}
         <div className="hidden md:flex items-center justify-end w-36 sm:w-48">
-          <div className="flex h-10 items-center gap-2.5 text-xs font-mono text-stone-600 bg-stone-50/90 border border-stone-200/90 px-3.5 rounded-lg shadow-2xs">
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-            </span>
+          <div
+            className="flex h-10 items-center text-xs font-mono text-stone-600 bg-stone-50/90 border border-stone-200/90 px-3.5 rounded-lg shadow-2xs"
+            title="Hakaluki Haor pilot study area (approximate centre) — a location label, not a live feed"
+          >
             <span className="tabular-nums font-semibold text-stone-800 tracking-tight">24°41′N 92°03′E</span>
           </div>
         </div>

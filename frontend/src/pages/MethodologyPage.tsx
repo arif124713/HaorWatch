@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useLatestAnalysis, useDataSources } from '../hooks/useHaorWatch';
+import { STUDY_AREA_SLUG } from '../lib/config';
 import { formatDate, formatDateRange } from '../lib/formatters';
 import { Skeleton } from '../components/ui/Skeleton';
 import { ErrorState } from '../components/ui/ErrorState';
@@ -28,7 +29,7 @@ export const MethodologyPage: React.FC = () => {
     isLoading: isAnalysisLoading,
     error: analysisError,
     refetch: refetchAnalysis,
-  } = useLatestAnalysis('pilot-haor');
+  } = useLatestAnalysis(STUDY_AREA_SLUG);
 
   const {
     data: sourcesData,

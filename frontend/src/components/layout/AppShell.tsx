@@ -2,6 +2,7 @@ import React from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Navbar } from './Navbar';
 import { Footer } from './Footer';
+import { DemoModeBanner } from './DemoModeBanner';
 
 export const AppShell: React.FC = () => {
   const location = useLocation();
@@ -10,6 +11,7 @@ export const AppShell: React.FC = () => {
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink font-sans">
       <Navbar />
+      <DemoModeBanner />
       {isMapRoute ? (
         // Full-bleed cartographic canvas without container padding or page scroll
         <main

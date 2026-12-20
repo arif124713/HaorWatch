@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { LayerCatalogueItem, LayerKey } from '../../types/api';
 import { formatArea } from '../../lib/formatters';
+import { layerStyleToken } from '../../lib/layer-styles';
 
 export interface LayerState {
   visible: boolean;
@@ -37,54 +38,12 @@ export const LayerDrawer: React.FC<LayerDrawerProps> = ({
 
   const activeCount = Object.values(layerStates).filter((s) => s.visible).length;
 
-  const renderSwatch = (layerKey: LayerKey) => {
-    switch (layerKey) {
-      case 'study_area':
-        return (
-          <span
-            className="h-3.5 w-3.5 shrink-0 rounded-xs border-2 border-dashed border-stone-900 bg-transparent"
-            title="Boundary Perimeter"
-          />
-        );
-      case 'ml_flood':
-        return (
-          <span
-            className="h-3.5 w-3.5 shrink-0 rounded-xs border border-sky-700 bg-[#0284C7]"
-            title="U-Net Flood Extent"
-          />
-        );
-      case 'baseline_flood':
-        return (
-          <span
-            className="h-3.5 w-3.5 shrink-0 rounded-xs border border-dashed border-indigo-700 bg-[#6366F1]"
-            title="Otsu Baseline Flood"
-          />
-        );
-      case 'agricultural_exposure':
-        return (
-          <span
-            className="h-3.5 w-3.5 shrink-0 rounded-xs border border-amber-700 bg-[#D97706]"
-            title="Potentially Exposed Agricultural Land"
-          />
-        );
-      case 'permanent_water':
-        return (
-          <span
-            className="h-3.5 w-3.5 shrink-0 rounded-xs border border-blue-900 bg-[#1E40AF]"
-            title="JRC Permanent Water Mask"
-          />
-        );
-      case 'validation_reference':
-        return (
-          <span
-            className="h-3.5 w-3.5 shrink-0 rounded-xs border-2 border-emerald-600 bg-transparent"
-            title="Independent Validation Reference"
-          />
-        );
-      default:
-        return <span className="h-3.5 w-3.5 shrink-0 rounded-xs bg-stone-400" />;
-    }
-  };
+  const renderSwatch = (layerKey: LayerKey) => (
+    <span
+      className={`h-3.5 w-3.5 shrink-0 rounded-xs ${layerStyleToken(layerKey).swatchClass}`}
+      title={layerStyleToken(layerKey).stroke}
+    />
+  );
 
   if (isCollapsed) {
     return (

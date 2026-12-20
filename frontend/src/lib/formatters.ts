@@ -122,6 +122,24 @@ export function formatValidationStatus(status: ValidationStatusCode | string | n
         badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
         description: 'Evaluated on held-out test splits. No external ground-truth validation.',
       };
+    case 'operator_annotated':
+      return {
+        label: 'Operator Annotated',
+        badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+        description: 'Evaluated against operator annotations with positive and negative classes.',
+      };
+    case 'operator_annotated_positive_only':
+      return {
+        label: 'Operator Positive-Only Agreement',
+        badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+        description: 'Positive-class agreement over drawn water polygons only; not full binary accuracy.',
+      };
+    case 'proxy_validated':
+      return {
+        label: 'Optical Proxy Compared',
+        badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+        description: 'Compared with an optical satellite proxy (e.g. Sentinel-2 MNDWI); a proxy is not ground truth.',
+      };
     case 'not_available':
     default:
       return {
@@ -151,4 +169,60 @@ export function formatAreaDelta(
     return { deltaFormatted: `+${absDelta} km² vs baseline`, sign: 'positive' };
   }
   return { deltaFormatted: `-${absDelta} km² vs baseline`, sign: 'negative' };
+}
+
+/** Signed percent change (Feature A): null denominator => Unavailable. */
+export function formatPercentChange(val: number | null | undefined): string {
+  if (val === null || val === undefined || isNaN(val)) return 'Unavailable';
+  const sign = val > 0 ? '+' : val < 0 ? '−' : '';
+  return `${sign}${Math.abs(val).toFixed(1)}%`;
+}
+
+/**
+ * Age of an observation in whole days (UTC). Returns null when the date is
+ * missing/unparseable. Future-dated observations clamp to 0.
+ */
+export function observationAgeDays(
+  isoStr: string | null | undefined,
+  now: Date = new Date(),
+): number | null {
+  if (!isoStr) return null;
+  const t = new Date(isoStr).getTime();
+  if (isNaN(t)) return null;
+  return Math.max(0, Math.floor((now.getTime() - t) / 86400000));
+}
+
+/** Staleness per the backend rule (default 45 days after observation end). */
+export function isStaleObservation(
+  isoStr: string | null | undefined,
+  staleAfterDays = 45,
+  now: Date = new Date(),
+): boolean {
+  const age = observationAgeDays(isoStr, now);
+  return age !== null && age > staleAfterDays;
+}
+
+/** Human freshness label: "Observed 12 days ago" / "Unavailable". */
+export function formatFreshness(
+  isoStr: string | null | undefined,
+  now: Date = new Date(),
+): string {
+  const age = observationAgeDays(isoStr, now);
+  if (age === null) return 'Observation date unavailable';
+  if (age === 0) return 'Observed today (UTC)';
+  if (age === 1) return 'Observed 1 day ago';
+  return `Observed ${age} days ago`;
+}
+
+/** Valid-observed coverage fraction from pixel counts (null-safe). */
+export function formatCoverage(
+  valid: number | null | undefined,
+  nodata: number | null | undefined,
+): string {
+  if (valid === null || valid === undefined || nodata === null || nodata === undefined) {
+    return 'Unavailable';
+  }
+  const total = valid + nodata;
+  if (total <= 0) return 'Unavailable';
+  return `${((valid / total) * 100).toFixed(1)}% of pixels valid`;
 }

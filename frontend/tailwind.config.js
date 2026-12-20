@@ -35,6 +35,19 @@ export default {
           exposure: '#D97706', // agricultural_exposure: Warm Harvest Ochre
           water: '#1E40AF',    // permanent_water: Deep Basin Blue
           boundary: '#111827', // study_area boundary
+        },
+        // Geospatial intelligence tokens (Feature upgrade) — single source is
+        // src/lib/layer-styles.ts TOKENS; these mirror it for Tailwind use.
+        geo: {
+          water: '#0284C7',
+          waterStrong: '#075985',
+          cropland: '#B45309',
+          newly: '#0284C7',
+          retreat: '#C2410C',
+          persistent: '#134E4A',
+          uncertainty: '#7C6AAE',
+          warning: '#D97706',
+          invalid: '#9CA3AF',
         }
       },
       boxShadow: {

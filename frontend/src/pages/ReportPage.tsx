@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLatestAnalysis, useReport } from '../hooks/useHaorWatch';
+import { STUDY_AREA_SLUG } from '../lib/config';
 import { ReportLanguage } from '../types/api';
 import { formatDate, formatArea } from '../lib/formatters';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -28,7 +29,7 @@ export const ReportPage: React.FC = () => {
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
 
-  const { data: analysis, isLoading: isAnalysisLoading } = useLatestAnalysis('pilot-haor');
+  const { data: analysis, isLoading: isAnalysisLoading } = useLatestAnalysis(STUDY_AREA_SLUG);
   const {
     data: report,
     isLoading: isReportLoading,
@@ -337,7 +338,7 @@ export const ReportPage: React.FC = () => {
                     {formatArea(analysis.summary.potentially_exposed_agricultural_area_km2)}
                   </div>
                   <div className="mt-1 text-[11px] text-amber-900/80">
-                    Intersection with active seasonal Boro paddy crop envelope
+                    Mapped cropland potentially exposed to detected water (WorldCover class 40; not crop-specific)
                   </div>
                 </div>
 
@@ -354,7 +355,7 @@ export const ReportPage: React.FC = () => {
                     <span>{analysis.permanent_water_mask.applied ? 'Applied (Excluded)' : 'Unapplied'}</span>
                   </div>
                   <div className="mt-0.5 text-[11px] text-stone-500">
-                    Recurrence threshold: <span className="font-semibold text-stone-700 tabular-nums">{analysis.permanent_water_mask.threshold ?? 80}%</span>
+                    Recurrence threshold: <span className="font-semibold text-stone-700 tabular-nums">{analysis.permanent_water_mask.threshold === null || analysis.permanent_water_mask.threshold === undefined ? 'Unavailable' : `${analysis.permanent_water_mask.threshold}%`}</span>
                   </div>
                 </div>
               </div>
@@ -371,10 +372,7 @@ export const ReportPage: React.FC = () => {
                     Radar Acquisition Dossier
                   </h3>
                 </div>
-                <span className="flex h-2 w-2 relative">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-teal-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-haor-600" />
-                </span>
+
               </div>
 
               <dl className="divide-y divide-stone-100 text-xs">
@@ -420,7 +418,7 @@ export const ReportPage: React.FC = () => {
 
               <div className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-stone-500">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                <span>Synchronized with latest satellite pass</span>
+                <span>Observation: {formatDate(analysis.observation_end)}</span>
               </div>
             </div>
 

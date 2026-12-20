@@ -5,6 +5,7 @@ import { ArrowUpRight, Layers } from 'lucide-react';
 import { BoundingBox } from '../../types/api';
 import { useLayerGeoJson } from '../../hooks/useHaorWatch';
 import { formatArea } from '../../lib/formatters';
+import { leafletStyleFor, layerStyleToken } from '../../lib/layer-styles';
 
 interface MiniOverviewMapProps {
   analysisId: string | undefined;
@@ -57,7 +58,7 @@ export const MiniOverviewMap: React.FC<MiniOverviewMapProps> = ({
       >
         {/* Daylight Cartographic Editorial Basemap (CartoDB Positron) */}
         <TileLayer
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
+          url={`https://tile.openstreetmap.org/{z}/{x}/{y}.png`}
           maxZoom={19}
         />
 
@@ -68,13 +69,7 @@ export const MiniOverviewMap: React.FC<MiniOverviewMapProps> = ({
           <GeoJSON
             key="study-area-layer"
             data={studyAreaGeoJson as unknown as GeoJSON.GeoJsonObject}
-            style={() => ({
-              color: '#111827',
-              weight: 1.5,
-              dashArray: '5, 5',
-              fillColor: '#111827',
-              fillOpacity: 0.02,
-            })}
+            style={() => leafletStyleFor('study_area', 1)}
             onEachFeature={(feature, layer) => {
               layer.bindPopup(`
                 <div class="p-1">
@@ -92,19 +87,14 @@ export const MiniOverviewMap: React.FC<MiniOverviewMapProps> = ({
           <GeoJSON
             key="ml-flood-layer"
             data={mlFloodGeoJson as unknown as GeoJSON.GeoJsonObject}
-            style={() => ({
-              color: '#0284C7', // Lively Cerulean Blue
-              weight: 1.2,
-              fillColor: '#0284C7',
-              fillOpacity: 0.55,
-            })}
+            style={() => leafletStyleFor('ml_flood', 1)}
             onEachFeature={(feature, layer) => {
               layer.bindPopup(`
                 <div class="p-1">
                   <div class="font-bold text-xs uppercase text-sky-700">U-Net Flood Detection</div>
                   <div class="font-semibold text-sm text-stone-900">Detected Flood Extent</div>
                   <div class="text-xs text-stone-600 mt-1">Segment Area: ${formatArea(feature.properties?.area_km2)}</div>
-                  <div class="text-[11px] text-stone-400 mt-0.5">Permanent water masked</div>
+                  <div class="text-[11px] text-stone-400 mt-0.5">Thresholded ML extent (mask status per run)</div>
                 </div>
               `);
             }}
@@ -116,12 +106,7 @@ export const MiniOverviewMap: React.FC<MiniOverviewMapProps> = ({
           <GeoJSON
             key="exposure-layer"
             data={exposureGeoJson as unknown as GeoJSON.GeoJsonObject}
-            style={() => ({
-              color: '#D97706', // Warm Harvest Ochre
-              weight: 1.5,
-              fillColor: '#D97706',
-              fillOpacity: 0.65,
-            })}
+            style={() => leafletStyleFor('agricultural_exposure', 1)}
             onEachFeature={(feature, layer) => {
               layer.bindPopup(`
                 <div class="p-1">
@@ -144,15 +129,15 @@ export const MiniOverviewMap: React.FC<MiniOverviewMapProps> = ({
         </div>
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-2">
-            <span className="h-2.5 w-4 rounded-xs border border-sky-600 bg-[#0284C7] opacity-80" />
+            <span className={`h-2.5 w-4 rounded-xs ${layerStyleToken('ml_flood').swatchClass} opacity-80`} />
             <span className="text-ink-muted">U-Net Flood Extent</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="h-2.5 w-4 rounded-xs border border-amber-600 bg-[#D97706] opacity-80" />
+            <span className={`h-2.5 w-4 rounded-xs ${layerStyleToken('agricultural_exposure').swatchClass} opacity-80`} />
             <span className="text-ink-muted">Potentially Exposed Cropland</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="h-2.5 w-4 rounded-xs border border-dashed border-stone-900 bg-stone-100" />
+            <span className={`h-2.5 w-4 rounded-xs ${layerStyleToken('study_area').swatchClass}`} />
             <span className="text-ink-muted">Catchment Boundary</span>
           </div>
         </div>
