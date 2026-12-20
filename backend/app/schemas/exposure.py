@@ -59,6 +59,9 @@ class ImportAssetsRequest(BaseModel):
     source_attribution: str | None = None
     source_url: str | None = None
     geojson: dict
+    # When true, assets of this dataset absent from the payload are removed
+    # (their exposure rows cascade). The whole import stays atomic.
+    replace: bool = False
 
 
 class ImportAssetsResponse(BaseModel):

@@ -22,6 +22,10 @@ def main(argv=None):
     parser.add_argument("--slug", default=None, help="Study area slug (defaults to DEFAULT_STUDY_AREA_SLUG)")
     parser.add_argument("--attribution", default=None)
     parser.add_argument("--url", default=None)
+    parser.add_argument(
+        "--replace", action="store_true",
+        help="Remove assets of this dataset that are absent from the file (atomic).",
+    )
     args = parser.parse_args(argv)
 
     from app.core.config import get_settings
@@ -37,6 +41,7 @@ def main(argv=None):
             geojson=data,
             source_attribution=args.attribution,
             source_url=args.url,
+            replace=args.replace,
         )
     print(f"Imported {result.imported} asset(s) into dataset '{result.dataset_key}': {result.asset_ids}")
 

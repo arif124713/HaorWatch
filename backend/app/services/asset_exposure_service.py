@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from geoalchemy2.shape import from_shape
 
 from app.core.exceptions import AppError
-from app.geospatial.exposure import ASSET_TYPES, compute_asset_exposure
+from app.geospatial.exposure import ASSET_TYPES, asset_fingerprint, compute_asset_exposure
 from app.geospatial.imports import ImportValidationError, parse_feature_collection
 from app.geospatial.vectorize import geometry_to_shapely
 from app.repositories.analysis import AnalysisRepository
@@ -58,7 +58,14 @@ class AssetExposureService:
         ]
 
     def import_assets(self, *, slug: str, dataset_key: str, geojson: dict,
-                      source_attribution: str | None = None, source_url: str | None = None) -> ImportAssetsResponse:
+                      source_attribution: str | None = None, source_url: str | None = None,
+                      replace: bool = False) -> ImportAssetsResponse:
+        """Import one asset dataset atomically (all features or none).
+
+        Every feature is validated (geometry, id, type, duplicates) *before*
+        any write. The repository then persists the whole dataset in one
+        transaction; a database failure rolls the complete import back.
+        """
         area = self._area(slug)
         try:
             features = parse_feature_collection(
@@ -69,7 +76,7 @@ class AssetExposureService:
 
         from app.models import ExposureAsset
 
-        imported_ids: list[str] = []
+        prepared: list[ExposureAsset] = []
         for feat in features:
             props = feat["properties"]
             asset_type = str(props.get("asset_type", "other")).strip().lower()
@@ -83,7 +90,7 @@ class AssetExposureService:
                 k: v for k, v in props.items()
                 if k not in ("asset_id", "asset_type", "name")
             }
-            self.repo.upsert_asset(ExposureAsset(
+            prepared.append(ExposureAsset(
                 study_area_id=area.id,
                 dataset_key=dataset_key,
                 asset_id=feat["id"],
@@ -94,11 +101,21 @@ class AssetExposureService:
                 source_url=source_url,
                 metadata_json=metadata,
             ))
-            imported_ids.append(feat["id"])
+
+        from sqlalchemy.exc import IntegrityError
+
+        try:
+            saved = self.repo.sync_dataset_assets(dataset_key, prepared, replace=replace)
+        except IntegrityError as exc:
+            raise AppError(
+                "ASSET_IMPORT_CONFLICT",
+                "Asset import violated a database constraint and was rolled back entirely.",
+                409,
+            ) from exc
         return ImportAssetsResponse(
             dataset_key=dataset_key,
-            imported=len(imported_ids),
-            asset_ids=imported_ids,
+            imported=len(saved),
+            asset_ids=[a.asset_id for a in saved],
             source_attribution=source_attribution,
         )
 
@@ -124,10 +141,19 @@ class AssetExposureService:
                 observation_end=run.observation_end, assets=[],
                 summary=AssetExposureSummary(),
             )
-        if len(cached) == len(assets):
-            outs = [self._row_to_out(asset_by_pk[str(r.asset_id)], r) for r in rows
-                    if str(r.asset_id) in asset_by_pk]
-            return self._response(run, area, outs)
+        fingerprints = {
+            a.asset_id: asset_fingerprint(geometry_to_shapely(a.geometry), a.asset_type)
+            for a in assets
+        }
+        cache_complete = all(
+            a.asset_id in cached
+            and getattr(cached[a.asset_id], "asset_fingerprint", None) == fingerprints[a.asset_id]
+            for a in assets
+        )
+        if cache_complete:
+            return self._response(
+                run, area, [self._row_to_out(a, cached[a.asset_id]) for a in assets]
+            )
 
         flood_geom = self._layer_geometry(run.id, "ml_flood")
         aoi_geom = geometry_to_shapely(getattr(area, "boundary", None))
@@ -136,8 +162,13 @@ class AssetExposureService:
         from app.models import AssetExposure
 
         for asset in assets:
-            if asset.asset_id in cached:
-                computed.append(self._row_to_out(asset, cached[asset.asset_id]))
+            fingerprint = fingerprints[asset.asset_id]
+            cached_row = cached.get(asset.asset_id)
+            # A cached row is reusable only while it was computed from the
+            # asset's current state; a NULL (legacy) or mismatched fingerprint
+            # forces recomputation so stale metrics are never served.
+            if cached_row is not None and getattr(cached_row, "asset_fingerprint", None) == fingerprint:
+                computed.append(self._row_to_out(asset, cached_row))
                 continue
             metrics = compute_asset_exposure(
                 geometry_to_shapely(asset.geometry), flood_geom,
@@ -172,12 +203,12 @@ class AssetExposureService:
                 within_aoi=metrics["within_aoi"],
                 method=metrics["method"],
                 computed_at=datetime.now(timezone.utc),
+                asset_fingerprint=fingerprint,
             ))
-        if new_rows and hasattr(self.repo, "replace_exposures"):
-            # Persist all computed rows together with any previously cached
-            # ones are already stored; replace only happens on fresh compute
-            # of the missing subset via upsert semantics in the repo layer.
-            self._persist_missing(run.id, new_rows)
+        if new_rows:
+            # One transaction for the freshly computed rows; concurrent writers
+            # resolve through the unique constraint inside the repository.
+            self.repo.upsert_exposures(new_rows)
         return self._response(run, area, computed)
 
     def asset_detail(self, run_id, asset_id: str) -> AssetExposureOut:
@@ -211,14 +242,6 @@ class AssetExposureService:
         return {"type": "FeatureCollection", "features": features}
 
     # -- internals ------------------------------------------------------------
-
-    def _persist_missing(self, run_id, new_rows):
-        # Merge with existing rows and replace atomically (repo-level).
-        existing = self.repo.exposures_of(run_id) if hasattr(self.repo, "exposures_of") else []
-        by_asset = {str(r.asset_id): r for r in existing}
-        for row in new_rows:
-            by_asset[str(row.asset_id)] = row
-        self.repo.replace_exposures(run_id, list(by_asset.values()))
 
     def _row_to_out(self, asset, row) -> AssetExposureOut:
         geom = geometry_to_shapely(getattr(asset, "geometry", None))

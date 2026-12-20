@@ -71,3 +71,7 @@ class AssetExposure(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     within_aoi: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     method: Mapped[str | None] = mapped_column(Text)
     computed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Cache key for the asset state this result was computed from (geometry +
+    # asset type). A row is reusable only while it matches the current asset;
+    # NULL (rows written before migration 0006) is always treated as stale.
+    asset_fingerprint: Mapped[str | None] = mapped_column(String(64))

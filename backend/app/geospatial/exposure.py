@@ -30,6 +30,27 @@ EXPOSURE_METHOD = (
 )
 
 
+def asset_fingerprint(geometry, asset_type: str) -> str:
+    """Hash of the asset state that exposure metrics depend on.
+
+    Covers the exact geometry (WKB) and the asset type (which selects the
+    metric family: area vs length vs point). Name/metadata are excluded
+    because they do not influence the computed exposure.
+    """
+    import hashlib
+
+    # ``normalize()`` canonicalises ring/point order so an equivalent geometry
+    # round-tripped through PostGIS hashes identically. A residual mismatch can
+    # only cause a safe recomputation, never reuse of stale metrics.
+    geom = geometry.normalize() if geometry is not None else None
+    geom_hex = geom.wkb_hex if geom is not None else ""
+    digest = hashlib.sha256()
+    digest.update(geom_hex.encode("utf-8"))
+    digest.update(b"|")
+    digest.update(str(asset_type).encode("utf-8"))
+    return digest.hexdigest()
+
+
 def _projected_length_km(geom, epsg: int) -> float:
     projected = reproject_geometry(geom, "EPSG:4326", f"EPSG:{epsg}")
     return float(projected.length) / 1000.0

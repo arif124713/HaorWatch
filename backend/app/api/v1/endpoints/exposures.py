@@ -47,6 +47,7 @@ def import_assets(
         geojson=request.geojson,
         source_attribution=request.source_attribution,
         source_url=request.source_url,
+        replace=request.replace,
     )
 
 

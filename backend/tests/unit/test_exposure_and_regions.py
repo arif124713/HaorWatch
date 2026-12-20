@@ -108,15 +108,63 @@ def _area():
 
 
 class FakeExposureRepo:
+    """In-memory repo that mimics one-transaction dataset import semantics."""
+
     def __init__(self):
         self.assets = []
         self.regions = []
         self.exposures = {}
+        self.commits = 0
+        self.rollbacks = 0
+        self.fail_on_asset: str | None = None
+
+    def sync_dataset_assets(self, dataset_key, assets, *, replace=False):
+        # Stage all changes on COPIES; assign to the real store only if every
+        # step succeeds (mimics one DB transaction + rollback).
+        import copy as _copy
+
+        staged = [_copy.copy(a) for a in self.assets]
+        if replace:
+            keep = {a.asset_id for a in assets}
+            staged = [a for a in staged if not (a.dataset_key == dataset_key and a.asset_id not in keep)]
+        saved = []
+        for asset in assets:
+            if self.fail_on_asset is not None and asset.asset_id == self.fail_on_asset:
+                self.rollbacks += 1
+                raise RuntimeError("simulated database failure mid-import")
+            existing = next(
+                (a for a in staged if a.dataset_key == asset.dataset_key and a.asset_id == asset.asset_id),
+                None,
+            )
+            if existing is not None:
+                existing.asset_type = asset.asset_type
+                existing.geometry = asset.geometry
+                existing.name = asset.name
+                saved.append(existing)
+            else:
+                asset.id = uuid.uuid4()
+                staged.append(asset)
+                saved.append(asset)
+        self.assets = staged
+        if replace:
+            kept_pks = {a.id for a in self.assets}
+            for run_id, rows in self.exposures.items():
+                self.exposures[run_id] = [r for r in rows if r.asset_id in kept_pks]
+        self.commits += 1
+        return saved
+
+    def upsert_exposures(self, rows):
+        if not rows:
+            return []
+        run_id = rows[0].analysis_run_id
+        by_asset = {str(r.asset_id): r for r in self.exposures.get(run_id, [])}
+        for row in rows:
+            by_asset[str(row.asset_id)] = row
+        self.exposures[run_id] = list(by_asset.values())
+        return list(by_asset.values())
 
     def upsert_asset(self, asset):
-        asset.id = uuid.uuid4()
-        self.assets.append(asset)
-        return asset
+        return self.sync_dataset_assets(asset.dataset_key, [asset])[0]
 
     def list_assets(self, study_area_id=None, dataset_key=None):
         return list(self.assets)
@@ -318,3 +366,193 @@ def test_exposure_and_region_api_contract():
     assert client.post("/api/v1/admin/assets/import", json={
         "study_area_slug": "hakaluki-haor", "dataset_key": "d", "geojson": assets_data,
     }).status_code == 401
+
+
+# --- review findings: transactional dataset import ---------------------------
+
+
+def _svc(repo):
+    area = _area()
+    return AssetExposureService(
+        repo=repo, analysis_repo=FakeAnalysisRepo(_run(area), None), area_repo=FakeAreaRepo(area)
+    )
+
+
+def _assets_data():
+    return json.loads((FIXTURES / "demo_assets.geojson").read_text(encoding="utf-8"))
+
+
+def test_import_success_persists_all_features():
+    repo = FakeExposureRepo()
+    result = _svc(repo).import_assets(slug="hakaluki-haor", dataset_key="ds", geojson=_assets_data())
+    assert result.imported == 4
+    assert len(repo.assets) == 4
+    assert repo.commits == 1
+
+
+def test_import_db_failure_midway_rolls_back_everything():
+    repo = FakeExposureRepo()
+    repo.fail_on_asset = "synthetic-school-1"  # 3rd feature
+    with pytest.raises(RuntimeError):
+        _svc(repo).import_assets(slug="hakaluki-haor", dataset_key="ds", geojson=_assets_data())
+    assert repo.assets == []          # nothing partially imported
+    assert repo.commits == 0
+    assert repo.rollbacks == 1
+
+
+def test_import_failure_preserves_existing_dataset_rows():
+    repo = FakeExposureRepo()
+    svc = _svc(repo)
+    svc.import_assets(slug="hakaluki-haor", dataset_key="ds", geojson=_assets_data())
+    before = {a.asset_id: a.asset_type for a in repo.assets}
+    repo.fail_on_asset = "synthetic-road-1"
+    modified = _assets_data()
+    for f in modified["features"]:
+        f["properties"]["asset_type"] = "bridge"
+    with pytest.raises(RuntimeError):
+        svc.import_assets(slug="hakaluki-haor", dataset_key="ds", geojson=modified)
+    assert {a.asset_id: a.asset_type for a in repo.assets} == before  # unchanged
+
+
+@pytest.mark.parametrize("bad", ["invalid_type", "duplicate_id", "invalid_geometry"])
+def test_validation_failures_write_nothing(bad):
+    repo = FakeExposureRepo()
+    data = _assets_data()
+    if bad == "invalid_type":
+        data["features"][1]["properties"]["asset_type"] = "airport"
+    elif bad == "duplicate_id":
+        data["features"][1]["properties"]["asset_id"] = data["features"][0]["properties"]["asset_id"]
+    else:
+        data["features"][2]["geometry"] = {"type": "Point", "coordinates": [999.0, 24.0]}
+    with pytest.raises(AppError) as exc:
+        _svc(repo).import_assets(slug="hakaluki-haor", dataset_key="ds", geojson=data)
+    assert exc.value.code == "ASSET_IMPORT_INVALID"
+    assert repo.assets == []
+    assert repo.commits == 0
+
+
+def test_reimport_upserts_without_duplicates_and_replace_prunes():
+    repo = FakeExposureRepo()
+    svc = _svc(repo)
+    svc.import_assets(slug="hakaluki-haor", dataset_key="ds", geojson=_assets_data())
+    data = _assets_data()
+    data["features"][0]["properties"]["asset_type"] = "health_facility"
+    svc.import_assets(slug="hakaluki-haor", dataset_key="ds", geojson=data)
+    assert len(repo.assets) == 4  # upsert, no duplicates
+    assert next(a for a in repo.assets if a.asset_id == "synthetic-village-1").asset_type == "health_facility"
+
+    pruned = _assets_data()
+    pruned["features"] = pruned["features"][:2]
+    svc.import_assets(slug="hakaluki-haor", dataset_key="ds", geojson=pruned, replace=True)
+    assert {a.asset_id for a in repo.assets} == {"synthetic-village-1", "synthetic-road-1"}
+
+
+# --- review findings: fingerprint cache invalidation -------------------------
+
+
+def _cache_setup(monkeypatch):
+    from app.geospatial.exposure import compute_asset_exposure as real_compute
+
+    area = _area()
+    run = _run(area)
+    flood = box(92.005, 24.605, 92.015, 24.615)
+    repo = FakeExposureRepo()
+    svc = AssetExposureService(
+        repo=repo, analysis_repo=FakeAnalysisRepo(run, flood), area_repo=FakeAreaRepo(area)
+    )
+    svc.import_assets(slug="hakaluki-haor", dataset_key="ds", geojson=_assets_data())
+    calls = {"n": 0}
+
+    def counting(*args, **kwargs):
+        calls["n"] += 1
+        return real_compute(*args, **kwargs)
+
+    monkeypatch.setattr("app.services.asset_exposure_service.compute_asset_exposure", counting)
+    return svc, repo, run, calls
+
+
+def test_exposure_cache_reused_when_unchanged(monkeypatch):
+    svc, repo, run, calls = _cache_setup(monkeypatch)
+    svc.exposures(run.id)
+    first = calls["n"]
+    assert first == 4
+    svc.exposures(run.id)
+    assert calls["n"] == first  # served from cache, nothing recomputed
+
+
+def test_geometry_and_type_updates_trigger_recomputation(monkeypatch):
+    from geoalchemy2.shape import from_shape
+    from shapely.geometry import Point
+
+    svc, repo, run, calls = _cache_setup(monkeypatch)
+    svc.exposures(run.id)
+    base = calls["n"]
+
+    school = next(a for a in repo.assets if a.asset_id == "synthetic-school-1")
+    school.geometry = from_shape(Point(92.006, 24.606), srid=4326)
+    svc.exposures(run.id)
+    assert calls["n"] == base + 1  # geometry change invalidated only that asset
+
+    school.asset_type = "bridge"
+    svc.exposures(run.id)
+    assert calls["n"] == base + 2  # type change invalidated it again
+
+
+def test_legacy_row_without_fingerprint_is_recomputed(monkeypatch):
+    svc, repo, run, calls = _cache_setup(monkeypatch)
+    svc.exposures(run.id)
+    base = calls["n"]
+    for row in repo.exposures[run.id]:
+        row.asset_fingerprint = None  # rows written before migration 0006
+    svc.exposures(run.id)
+    assert calls["n"] == base + 4
+
+
+def test_failed_import_does_not_invalidate_cache(monkeypatch):
+    svc, repo, run, calls = _cache_setup(monkeypatch)
+    svc.exposures(run.id)
+    base = calls["n"]
+    rows_before = {r.asset_id: r.asset_fingerprint for r in repo.exposures[run.id]}
+
+    repo.fail_on_asset = "synthetic-road-1"
+    data = _assets_data()
+    data["features"][0]["properties"]["asset_type"] = "bridge"
+    with pytest.raises(RuntimeError):
+        svc.import_assets(slug="hakaluki-haor", dataset_key="ds", geojson=data)
+    svc.exposures(run.id)
+    assert calls["n"] == base
+    assert {r.asset_id: r.asset_fingerprint for r in repo.exposures[run.id]} == rows_before
+
+
+def test_unrelated_dataset_import_keeps_existing_cache(monkeypatch):
+    svc, repo, run, calls = _cache_setup(monkeypatch)
+    svc.exposures(run.id)
+    base = calls["n"]
+    repo.exposures.setdefault(run.id, [])
+    repo.exposures[run.id] = list(repo.exposures[run.id])
+    fingerprints_before = {r.asset_id: r.asset_fingerprint for r in repo.exposures[run.id]}
+
+    other = {"type": "FeatureCollection", "features": [{
+        "type": "Feature",
+        "properties": {"asset_id": "other-1", "asset_type": "health_facility"},
+        "geometry": {"type": "Point", "coordinates": [92.01, 24.61]},
+    }]}
+    svc.import_assets(slug="hakaluki-haor", dataset_key="other-ds", geojson=other)
+    svc.exposures(run.id)
+    assert calls["n"] == base + 1  # only the new asset is computed
+    after = {r.asset_id: r.asset_fingerprint for r in repo.exposures[run.id]}
+    for asset_id, fp in fingerprints_before.items():
+        assert after[asset_id] == fp
+
+
+def test_dataset_replacement_drops_removed_assets_and_their_exposures(monkeypatch):
+    svc, repo, run, calls = _cache_setup(monkeypatch)
+    svc.exposures(run.id)
+    assert len(repo.exposures[run.id]) == 4
+
+    pruned = _assets_data()
+    pruned["features"] = pruned["features"][:2]
+    svc.import_assets(slug="hakaluki-haor", dataset_key="ds", geojson=pruned, replace=True)
+    assert {a.asset_id for a in repo.assets} == {"synthetic-village-1", "synthetic-road-1"}
+    kept_pks = {a.id for a in repo.assets}
+    assert all(r.asset_id in kept_pks for r in repo.exposures[run.id])

@@ -143,3 +143,37 @@ def test_comparison_pair_uniqueness_and_asset_upsert(engine, seeded):
         assert region.id is not None
         regions = expo.list_regions(study_area_id=seeded["area_id"])
         assert [r.region_code for r in regions] == ["R1"]
+
+
+def test_asset_dataset_import_is_atomic_in_db(engine, seeded):
+    """A failure midway through a dataset import leaves NO rows behind."""
+    from geoalchemy2.shape import from_shape as _from_shape
+    from shapely.geometry import Point as _Point
+
+    from app.models import ExposureAsset
+    from app.repositories.exposure import ExposureRepository
+
+    factory = seeded["factory"]
+    with factory() as db:
+        repo = ExposureRepository(db)
+        good = ExposureAsset(
+            study_area_id=seeded["area_id"], dataset_key="atomic-ds", asset_id="ok-1",
+            asset_type="road", geometry=_from_shape(_Point(92.0, 24.6), srid=4326),
+        )
+        # asset_id exceeds varchar(120): a real DB constraint failure on commit.
+        oversized = ExposureAsset(
+            study_area_id=seeded["area_id"], dataset_key="atomic-ds", asset_id="x" * 200,
+            asset_type="school", geometry=_from_shape(_Point(92.01, 24.61), srid=4326),
+        )
+        with pytest.raises(Exception):
+            repo.sync_dataset_assets("atomic-ds", [good, oversized])
+        assert repo.list_assets(dataset_key="atomic-ds") == []
+
+        # And a clean import still succeeds afterwards on the same session.
+        ok = ExposureAsset(
+            study_area_id=seeded["area_id"], dataset_key="atomic-ds", asset_id="ok-2",
+            asset_type="road", geometry=_from_shape(_Point(92.02, 24.62), srid=4326),
+        )
+        saved = repo.sync_dataset_assets("atomic-ds", [ok])
+        assert [a.asset_id for a in saved] == ["ok-2"]
+        assert len(repo.list_assets(dataset_key="atomic-ds")) == 1
