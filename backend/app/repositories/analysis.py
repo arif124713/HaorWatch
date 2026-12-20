@@ -4,7 +4,15 @@ import uuid
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models import AnalysisLayer, AnalysisMetric, AnalysisRun, AnalysisSummary, DatasetAsset, Report
+from app.models import (
+    AnalysisComparison,
+    AnalysisLayer,
+    AnalysisMetric,
+    AnalysisRun,
+    AnalysisSummary,
+    DatasetAsset,
+    Report,
+)
 
 
 class AnalysisRepository:
@@ -139,6 +147,92 @@ class AnalysisRepository:
         self.db.commit()
         self.db.refresh(asset)
         return asset
+
+    # --- Feature A: persisted change comparisons ---------------------------
+
+    def comparison_for_pair(self, earlier_run_id, later_run_id) -> AnalysisComparison | None:
+        return self.db.scalars(
+            select(AnalysisComparison).where(
+                AnalysisComparison.earlier_run_id == earlier_run_id,
+                AnalysisComparison.later_run_id == later_run_id,
+            )
+        ).first()
+
+    def get_comparison(self, comparison_id) -> AnalysisComparison | None:
+        return self.db.scalars(
+            select(AnalysisComparison).where(AnalysisComparison.id == comparison_id)
+        ).first()
+
+    def save_comparison(self, comparison: AnalysisComparison) -> AnalysisComparison:
+        existing = self.comparison_for_pair(comparison.earlier_run_id, comparison.later_run_id)
+        if existing is not None:
+            return existing
+        self.db.add(comparison)
+        try:
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            winner = self.comparison_for_pair(comparison.earlier_run_id, comparison.later_run_id)
+            if winner is not None:
+                return winner
+            raise
+        self.db.refresh(comparison)
+        return comparison
+
+    def comparison_for_run(self, run_id) -> AnalysisComparison | None:
+        """Most recent comparison involving a run (as earlier or later side)."""
+        return self.db.scalars(
+            select(AnalysisComparison)
+            .where(
+                (AnalysisComparison.earlier_run_id == run_id)
+                | (AnalysisComparison.later_run_id == run_id)
+            )
+            .order_by(AnalysisComparison.created_at.desc())
+        ).first()
+
+    # --- Feature D: historical timeline ------------------------------------
+
+    def timeline_runs(
+        self,
+        study_area_id,
+        *,
+        start=None,
+        end=None,
+        model_version: str | None = None,
+        status: str | None = "completed",
+        limit: int = 500,
+    ) -> list[AnalysisRun]:
+        """Runs for the timeline, optionally filtered.
+
+        Date filtering is on the observation window (runs whose observation
+        window overlaps [start, end]); a run without observation dates falls
+        back to its completion/creation time so it is not silently dropped.
+        Observation-type and quality filtering happen in the service, which
+        reads them from ``processing_config`` semantics.
+        """
+        from sqlalchemy import or_
+
+        stmt = select(AnalysisRun).where(AnalysisRun.study_area_id == study_area_id)
+        if status:
+            stmt = stmt.where(AnalysisRun.status == status)
+        if model_version:
+            stmt = stmt.where(AnalysisRun.model_version == model_version)
+        if start is not None:
+            stmt = stmt.where(
+                or_(
+                    AnalysisRun.observation_end >= start,
+                    AnalysisRun.observation_end.is_(None),
+                )
+            )
+        if end is not None:
+            stmt = stmt.where(
+                or_(
+                    AnalysisRun.observation_start <= end,
+                    AnalysisRun.observation_start.is_(None),
+                )
+            )
+        stmt = stmt.order_by(AnalysisRun.observation_end.asc(), AnalysisRun.created_at.asc()).limit(limit)
+        return list(self.db.scalars(stmt))
 
 
 def utcnow() -> datetime:

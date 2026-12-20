@@ -41,11 +41,17 @@ refused until the boundary exists.
 ..\venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-Endpoints follow `../api.md` under `/api/v1` (also mounted at root for
-convenience): health, study areas, latest/list/detail analyses, layer
-catalogue, GeoJSON layers, metrics, sources, reports (`bn`/`en`), and the
-operator-only `POST /admin/analyses` (queued runs; execute them with
-`scripts.run_analysis --run-id <id>`).
+Endpoints follow `../api.md` under `/api/v1`: health, study areas,
+latest/list/detail analyses, layer catalogue, GeoJSON layers, metrics,
+sources, reports (`bn`/`en`, plus `/json` structured and `/pdf` downloads),
+the operator-only `POST /admin/analyses` (queued runs; execute them with
+`scripts.run_analysis --run-id <id>`), flood change comparisons
+(`POST /analyses/compare`, `GET /comparisons/{id}/...`), historical timeline
+(`GET /study-areas/{slug}/timeline`, `/history/summary`), asset exposure
+(`/study-areas/{slug}/assets`, `GET /analyses/{id}/exposures[/geojson]`,
+operator `POST /admin/assets/import`), and admin-region summaries
+(`GET /analyses/{id}/regions[/geojson]`, operator
+`POST /admin/admin-regions/import`). Alembic head is `0006_asset_exposure_fingerprint`.
 
 ## Environment
 
@@ -64,9 +70,11 @@ Copy `.env.example` to `.env`. Key values:
 ..\venv\Scripts\python.exe -m pytest tests
 ```
 
-43 unit/contract tests cover the API envelope, geospatial math, Otsu baseline,
-metric edge cases, schema validation bounds, and report templates. They run
-without a database (DB integration tests would need the Docker service up).
+The unit/contract suite covers the API envelope, geospatial math, Otsu
+baseline, metric edge cases, schema bounds, report templates, and the
+Feature A–F additions (change detection, confidence, timeline, asset/region
+exposure, report extensions, migration chain). They run without a database
+(DB integration tests would need the Docker service up).
 
 ## Model training — Kaggle only
 
@@ -102,7 +110,9 @@ The run is labelled prepared in `processing_config`.
 
 - `app/api/v1/endpoints/` — HTTP layer, thin controllers.
 - `app/services/` — business logic; repositories injected, so contract tests run DB-free.
-- `app/models/` + `alembic/` — PostGIS schema (`0001_initial`).
+- `app/models/` + `alembic/` — PostGIS schema (migrations `0001`–`0006`;
+  `0003` comparisons, `0004` assets/exposures, `0005` admin regions,
+  `0006` exposure-cache fingerprint).
 - `app/geospatial/` — raster IO, reprojection/UTM grids, masks, vectorize, area math.
 - `app/ml/` — U-Net, dataset, Otsu baseline, metrics, inference, registry, local trainer.
 - `app/integrations/` — GEE export client, optional Gemini report phrasing.

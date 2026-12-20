@@ -43,6 +43,17 @@ def simplify_if_large(
     return simplified if not simplified.is_empty else geom
 
 
+def geometry_to_shapely(geom) -> BaseGeometry | None:
+    """Accept a shapely geometry or a GeoAlchemy2 WKB element; return shapely."""
+    if geom is None:
+        return None
+    if isinstance(geom, BaseGeometry):
+        return geom
+    from geoalchemy2 import shape as ga_shape
+
+    return ga_shape.to_shape(geom)
+
+
 def ensure_multipolygon(geom: BaseGeometry) -> MultiPolygon | None:
     if geom is None or geom.is_empty:
         return None

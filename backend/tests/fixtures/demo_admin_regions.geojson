@@ -1,0 +1,16 @@
+{
+  "type": "FeatureCollection",
+  "fixture_note": "SYNTHETIC TEST FIXTURE ONLY. Rectangular invented regions near Hakaluki Haor for unit tests; these are NOT real Bangladesh administrative boundaries (upazila/union) and must never be used as pilot data.",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {"region_code": "SYN-UPZ-1", "region_name": "SYNTHETIC Upazila 1", "admin_level": "upazila"},
+      "geometry": {"type": "Polygon", "coordinates": [[[91.98, 24.58], [92.04, 24.58], [92.04, 24.64], [91.98, 24.64], [91.98, 24.58]]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {"region_code": "SYN-UNI-1", "region_name": "SYNTHETIC Union 1", "admin_level": "union"},
+      "geometry": {"type": "Polygon", "coordinates": [[[92.04, 24.58], [92.10, 24.58], [92.10, 24.64], [92.04, 24.64], [92.04, 24.58]]]}
+    }
+  ]
+}

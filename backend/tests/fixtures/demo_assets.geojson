@@ -1,0 +1,26 @@
+{
+  "type": "FeatureCollection",
+  "fixture_note": "SYNTHETIC TEST FIXTURE ONLY. Coordinates are invented squares near Hakaluki Haor for unit tests; these are NOT real villages, roads, schools, or health facilities and must never be used as pilot data.",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {"asset_id": "synthetic-village-1", "asset_type": "settlement_polygon", "name": "SYNTHETIC Village 1"},
+      "geometry": {"type": "Polygon", "coordinates": [[[92.0, 24.6], [92.02, 24.6], [92.02, 24.62], [92.0, 24.62], [92.0, 24.6]]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {"asset_id": "synthetic-road-1", "asset_type": "road", "name": "SYNTHETIC Road 1"},
+      "geometry": {"type": "LineString", "coordinates": [[91.99, 24.61], [92.03, 24.61]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {"asset_id": "synthetic-school-1", "asset_type": "school", "name": "SYNTHETIC School 1"},
+      "geometry": {"type": "Point", "coordinates": [92.01, 24.61]}
+    },
+    {
+      "type": "Feature",
+      "properties": {"asset_id": "synthetic-clinic-1", "asset_type": "health_facility", "name": "SYNTHETIC Clinic 1"},
+      "geometry": {"type": "Point", "coordinates": [92.10, 24.70]}
+    }
+  ]
+}

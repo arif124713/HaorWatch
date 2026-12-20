@@ -31,6 +31,25 @@ LAYER_DEFS = {
         "display_name": "Validation reference",
         "description": "Independent reference layer used for validation, when available.",
     },
+    "valid_coverage": {
+        "display_name": "Valid observation coverage",
+        "description": "Pixels with valid Sentinel-1 observations inside the study area for this run.",
+    },
+    "high_confidence_water": {
+        "display_name": "High-confidence detected water (model score)",
+        "description": "Pixels with a high U-Net prediction score (>= 0.9). Scores are model "
+                       "confidence scores, not calibrated flood probabilities.",
+    },
+    "low_confidence_prediction": {
+        "display_name": "Low-confidence prediction zone",
+        "description": "Pixels whose model score lies within the low-confidence band around "
+                       "the classification threshold.",
+    },
+    "model_disagreement": {
+        "display_name": "Model/baseline disagreement",
+        "description": "Pixels where the U-Net mask and the Otsu baseline mask disagree. "
+                       "Disagreement does not imply either method is correct.",
+    },
 }
 
 CLASS_NAMES = {
@@ -40,6 +59,10 @@ CLASS_NAMES = {
     "agricultural_exposure": "potentially_exposed_agriculture",
     "permanent_water": "permanent_water",
     "validation_reference": "reference",
+    "valid_coverage": "valid_coverage",
+    "high_confidence_water": "high_confidence_water",
+    "low_confidence_prediction": "low_confidence_prediction",
+    "model_disagreement": "model_disagreement",
 }
 
 SIMPLIFY_VERTEX_LIMIT = 15000

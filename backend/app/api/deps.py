@@ -37,6 +37,30 @@ def get_provenance_service(db: Session = Depends(get_db)) -> ProvenanceService:
     return ProvenanceService(db)
 
 
+def get_comparison_service(db: Session = Depends(get_db)):
+    from app.services.comparison_service import ComparisonService
+
+    return ComparisonService(db)
+
+
+def get_timeline_service(db: Session = Depends(get_db)):
+    from app.services.timeline_service import TimelineService
+
+    return TimelineService(db)
+
+
+def get_asset_exposure_service(db: Session = Depends(get_db)):
+    from app.services.asset_exposure_service import AssetExposureService
+
+    return AssetExposureService(db)
+
+
+def get_admin_region_service(db: Session = Depends(get_db)):
+    from app.services.admin_region_service import AdminRegionService
+
+    return AdminRegionService(db)
+
+
 def get_analysis_runner():
     """Return the callable that executes a queued analysis in a subprocess.
 

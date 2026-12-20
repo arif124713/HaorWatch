@@ -12,6 +12,20 @@ from app.schemas.report import ReportResponse
 
 logger = logging.getLogger("haorwatch")
 
+# Prompt version recorded in every report snapshot (Feature F). Bump when the
+# LLM prompt changes so generated narratives remain attributable; generated
+# text is phrasing only and is never scientific evidence.
+PROMPT_VERSION = "haorwatch-report-v2"
+
+METHODOLOGY_NOTE = (
+    "Methodology: Sentinel-1 SAR (VV/VH, declared units) aligned to a common "
+    "10 m UTM analysis grid; U-Net flood segmentation compared against an "
+    "independent Otsu baseline; JRC permanent-water masking where available; "
+    "flood extent intersected with ESA WorldCover mapped cropland (class 40) "
+    "for potential-exposure estimation. See the methodology/sources endpoints "
+    "for per-run provenance."
+)
+
 UNAVAILABLE_BN = "পাওয়া যায়নি"
 UNAVAILABLE_EN = "Not available"
 
@@ -98,9 +112,61 @@ class ReportService:
             source_snapshot={"snapshot": snapshot, "generated_at": datetime.now(timezone.utc).isoformat()},
         )
 
+    def get_report_structured(self, analysis_id, language: str) -> dict:
+        """Machine-readable report: narrative/caveats plus the exact snapshot.
+
+        Factual values live in ``structured_data`` (the persisted snapshot);
+        the body is phrasing built from those values only.
+        """
+        report = self.get_report(analysis_id, language)
+        return {
+            "analysis_id": str(report.analysis_id),
+            "language": report.language,
+            "generation_method": report.generation_method,
+            "status": report.status,
+            "title": report.title,
+            "body": report.body,
+            "created_at": report.created_at.isoformat() if report.created_at else None,
+            "data_as_of": report.data_as_of.isoformat() if report.data_as_of else None,
+            "caveats": report.caveats,
+            "structured_data": report.structured_data,
+            "prompt_version": PROMPT_VERSION,
+        }
+
+    def render_report_pdf(self, analysis_id, language: str) -> bytes:
+        """Render the (persisted) report as PDF. Bangla needs a Bengali font.
+
+        The dependency-free renderer uses a Latin-1 built-in font, so a
+        Bangla report raises a documented 503 instead of corrupted output.
+        """
+        report = self.get_report(analysis_id, language)
+        from app.services.report_pdf import render_text_pdf
+
+        try:
+            return render_text_pdf(report.title, report.body.splitlines() + ["", *report.caveats])
+        except UnicodeEncodeError as exc:
+            raise AppError(
+                "PDF_FONT_UNAVAILABLE",
+                "PDF rendering requires a Bengali-capable font for Bangla reports; "
+                "use the JSON report endpoint, or configure a Bangla font toolchain.",
+                503,
+            ) from exc
+
     def _snapshot(self, run) -> dict:
         summary = self.repo.summary_of(run.id)
-        return {
+        config = getattr(run, "processing_config", None) or {}
+        if not isinstance(config, dict):
+            config = {}
+        summary_meta = getattr(summary, "summary_metadata", None) or {}
+        if not isinstance(summary_meta, dict):
+            summary_meta = {}
+        ml_config = config.get("ml") if isinstance(config.get("ml"), dict) else {}
+        valid_px = getattr(summary, "valid_pixel_count", None) if summary else None
+        nodata_px = getattr(summary, "nodata_pixel_count", None) if summary else None
+        total_px = (int(valid_px) + int(nodata_px)) if valid_px is not None and nodata_px is not None else None
+        from app.services.run_observations import observation_type as _obs_type
+
+        snapshot = {
             "study_area_name": run.study_area.name if run.study_area else None,
             "analysis_id": str(run.id),
             "status": run.status,
@@ -135,7 +201,124 @@ class ReportService:
             )
             if summary and summary.potentially_exposed_agricultural_share_percent is not None
             else None,
+            # Feature F extension: semantics, coverage, provenance, confidence,
+            # comparison and infrastructure blocks (all null/absent when the
+            # run does not carry them -- never invented).
+            "observation": config.get("observation"),
+            "observation_type": _obs_type(run),
+            "valid_pixel_count": int(valid_px) if valid_px is not None else None,
+            "nodata_pixel_count": int(nodata_px) if nodata_px is not None else None,
+            "valid_fraction": round(int(valid_px) / total_px, 6) if total_px else None,
+            "model_checkpoint_sha256": ml_config.get("checkpoint_sha256"),
+            "model_probability_threshold": ml_config.get("probability_threshold"),
+            "available_layers": self._available_layers(run),
+            "confidence_summary": summary_meta.get("confidence_summary") or ml_config.get("confidence_summary"),
+            "model_baseline_disagreement": summary_meta.get("model_baseline_disagreement")
+            or ml_config.get("disagreement_summary"),
+            "comparison": self._comparison_snapshot(run),
+            "infrastructure_exposure": self._infrastructure_snapshot(run),
+            "generation": {
+                "prompt_version": PROMPT_VERSION,
+                "llm_model": getattr(getattr(self.llm, "settings", None), "gemini_model", None)
+                if getattr(self.llm, "enabled", False) else None,
+                "note": "Generated text is phrasing of the structured values only; "
+                        "it is not scientific evidence.",
+            },
+            "methodology": METHODOLOGY_NOTE,
         }
+        return snapshot
+
+    def _available_layers(self, run) -> list[str] | None:
+        fn = getattr(self.repo, "layers_of", None)
+        if fn is None:
+            return None
+        try:
+            return [layer.layer_key for layer in fn(run.id) if getattr(layer, "available", False)]
+        except Exception:  # noqa: BLE001 - snapshot enrichment must not break reports
+            return None
+
+    def _comparison_snapshot(self, run) -> dict | None:
+        fn = getattr(self.repo, "comparison_for_run", None)
+        if fn is None:
+            return None
+        try:
+            row = fn(run.id)
+        except Exception:  # noqa: BLE001
+            return None
+        if row is None:
+            return None
+        metrics = getattr(row, "metrics", None) or {}
+        return {
+            "comparison_id": str(row.id),
+            "earlier_analysis_id": str(row.earlier_run_id),
+            "later_analysis_id": str(row.later_run_id),
+            "newly_detected_area_km2": metrics.get("newly_detected_area_km2"),
+            "retreat_area_km2": metrics.get("retreat_area_km2"),
+            "persistent_area_km2": metrics.get("persistent_area_km2"),
+            "net_change_km2": metrics.get("net_change_km2"),
+            "percent_change": metrics.get("percent_change"),
+        }
+
+    def _infrastructure_snapshot(self, run) -> dict | None:
+        db = getattr(self.repo, "db", None)
+        if db is None:
+            return None
+        try:
+            from app.repositories.exposure import ExposureRepository
+
+            summary = ExposureRepository(db).exposure_summary_for_run(run.id)
+        except Exception:  # noqa: BLE001
+            return None
+        return summary if summary and summary.get("asset_count") else None
+
+    def _extra_lines(self, s: dict, language: str) -> list[str]:
+        """Optional report sections (Feature F). Lines are added only when the
+        underlying stored values exist, so an all-null run gains no numbers."""
+        lines: list[str] = []
+        bn = language == "bn"
+        obs_type = s.get("observation_type")
+        if obs_type and obs_type != "unspecified":
+            lines.append(
+                f"পর্যবেক্ষণ ধরন: {obs_type}।" if bn else f"Observation type: {obs_type}."
+            )
+        if s.get("valid_pixel_count") is not None:
+            lines.append(
+                (f"পর্যবেক্ষণ কভারেজ: বৈধ পিক্সেল {s['valid_pixel_count']}টি।"
+                 if bn else f"Observation coverage: {s['valid_pixel_count']} valid pixels.")
+            )
+        conf = s.get("confidence_summary") or {}
+        areas = conf.get("category_areas_km2") or {}
+        if conf and areas.get("high_confidence_water") is not None:
+            self._fmt_km2_bn(areas["high_confidence_water"])  # validate numeric shape
+            lines.append(
+                (f"উচ্চ-আস্থা সনাক্ত পানি (মডেল স্কোর): {self._fmt_km2_bn(areas['high_confidence_water'])}।"
+                 if bn else
+                 f"High-confidence detected water (model score): {self._fmt_km2_en(areas['high_confidence_water'])}.")
+            )
+        dis = s.get("model_baseline_disagreement") or {}
+        if dis and dis.get("disagreement_area_km2") is not None:
+            lines.append(
+                (f"মডেল/বেসলাইন মতবিরোধ এলাকা: {self._fmt_km2_bn(dis['disagreement_area_km2'])}।"
+                 if bn else
+                 f"Model/baseline disagreement area: {self._fmt_km2_en(dis['disagreement_area_km2'])}.")
+            )
+        comp = s.get("comparison") or {}
+        if comp and comp.get("newly_detected_area_km2") is not None:
+            lines.append(
+                (f"পরিবর্তন বিশ্লেষণ: নতুন সনাক্ত {self._fmt_km2_bn(comp['newly_detected_area_km2'])}, "
+                 f"সরে গেছে {self._fmt_km2_bn(comp.get('retreat_area_km2'))}।"
+                 if bn else
+                 f"Change analysis: newly detected {self._fmt_km2_en(comp['newly_detected_area_km2'])}, "
+                 f"retreat {self._fmt_km2_en(comp.get('retreat_area_km2'))}.")
+            )
+        infra = s.get("infrastructure_exposure") or {}
+        if infra and infra.get("asset_count"):
+            lines.append(
+                (f"অবকাঠামো সংস্পর্শ: {infra['asset_count']}টি সম্পদের মধ্যে {infra.get('intersected_count')}টিতে সনাক্ত পানির ছেদ।"
+                 if bn else
+                 f"Infrastructure exposure: {infra.get('intersected_count')} of {infra['asset_count']} assets intersect detected water.")
+            )
+        return lines
 
     def _title(self, language: str) -> str:
         if language == "bn":
@@ -160,6 +343,7 @@ class ReportService:
             f"মডেল: {s.get('model_name') or 'উপলব্ধ নয়'}, সংস্করণ: {s.get('model_version') or UNAVAILABLE_BN}।",
             f"স্থায়ী পানির মাস্ক: {'প্রয়োগ করা হয়েছে' if s.get('permanent_water_mask_applied') else 'প্রয়োগ করা হয়নি'}।",
         ]
+        lines.extend(self._extra_lines(s, "bn"))
         if s.get("validation_status") == "not_available":
             lines.append(VALIDATION_NOTE_BN)
         return "\n".join(lines)
@@ -177,6 +361,7 @@ class ReportService:
             f"Model: {s.get('model_name') or UNAVAILABLE_EN}, version: {s.get('model_version') or UNAVAILABLE_EN}.",
             f"Permanent water mask: {'applied' if s.get('permanent_water_mask_applied') else 'not applied'}.",
         ]
+        lines.extend(self._extra_lines(s, "en"))
         if s.get("validation_status") == "not_available":
             lines.append(VALIDATION_NOTE_EN)
         return "\n".join(lines)
@@ -218,6 +403,8 @@ class ReportService:
             "Never claim confirmed crop damage, real-time warnings, or predictions. "
             "Describe agricultural overlap as potentially exposed agricultural area. "
             "If a value is null, say it is not available. Keep it under 200 words. "
+            f"Prompt version: {PROMPT_VERSION}. Separate facts from interpretation; "
+            "interpretation must be clearly hedged and must not add values.\n"
             f"Write the report in {lang_name}.\n\nData:\n{json.dumps(snapshot, ensure_ascii=False)}"
         )
 
@@ -238,4 +425,14 @@ class ReportService:
             created_at=row.created_at or datetime.now(timezone.utc),
             data_as_of=run.completed_at or run.observation_end,
             caveats=self._caveats(row.language, run),
+            structured_data=self._structured_of(row),
         )
+
+    @staticmethod
+    def _structured_of(row) -> dict | None:
+        snapshot = getattr(row, "source_snapshot", None) or {}
+        if isinstance(snapshot, dict):
+            inner = snapshot.get("snapshot")
+            if isinstance(inner, dict):
+                return inner
+        return None
