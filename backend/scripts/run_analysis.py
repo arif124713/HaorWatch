@@ -353,6 +353,38 @@ def _execute(db, repo, area, run, run_dir: Path, start, end, model_dir, orbit, p
     )
     detected_area = mask_area_km2(flood_mask, s1_transform) if flood_mask is not None else None
 
+    # Feature B: confidence categories + U-Net/Otsu disagreement. The retained
+    # probability raster written by inference is categorised; scores are model
+    # confidence scores, not calibrated flood probabilities. Disagreement is
+    # computed on the final (permanent-water-masked) masks over valid pixels.
+    confidence_summary = None
+    confidence_codes = None
+    disagreement_summary = None
+    _pixel_area_km2 = abs(float(s1_transform.a) * float(s1_transform.e)) / 1e6
+    if flood_mask is not None:
+        from app.ml.confidence import (
+            CATEGORY_HIGH_CONFIDENCE_WATER,
+            CATEGORY_LOW_CONFIDENCE_NON_WATER,
+            CATEGORY_LOW_CONFIDENCE_WATER,
+            disagreement_between_masks,
+            summarize_confidence,
+        )
+
+        prob_path = run_dir / "flood_prob.tif"
+        if prob_path.exists() and probability_threshold is not None:
+            prob_data, prob_profile = read_single(prob_path)
+            prob_grid = grid_from_profile(prob_profile, resolution_m=10.0)
+            assert_grids_match(target_grid, prob_grid, label="flood_probability_output")
+            _codes, confidence_summary_obj = summarize_confidence(
+                prob_data, valid, float(probability_threshold),
+                pixel_area_km2=_pixel_area_km2,
+            )
+            confidence_codes = _codes
+            confidence_summary = confidence_summary_obj.to_dict()
+        disagreement_summary = disagreement_between_masks(
+            flood_mask, baseline_mask, valid, pixel_area_km2=_pixel_area_km2
+        )
+
     repo.update_run(run, progress_percent=85, progress_message="Computing agricultural exposure")
     agri_mask = (
         np.isin(wc_data.astype(np.int32), agricultural_classes) & valid
@@ -385,6 +417,28 @@ def _execute(db, repo, area, run, run_dir: Path, start, end, model_dir, orbit, p
             (jrc_data >= permanent_water_threshold) & np.isfinite(jrc_data) & aoi_mask
             if mask_applied else None,
             s1_transform, utm_crs), None, mask_applied),
+        ("valid_coverage", _mask_to_wgs84(valid, s1_transform, utm_crs),
+         mask_area_km2(valid, s1_transform), bool(valid.any())),
+        ("high_confidence_water",
+         _mask_to_wgs84(
+             (confidence_codes == CATEGORY_HIGH_CONFIDENCE_WATER) & valid
+             if confidence_codes is not None else None,
+             s1_transform, utm_crs),
+         (confidence_summary or {}).get("category_areas_km2", {}).get("high_confidence_water")
+         if confidence_summary else None,
+         confidence_codes is not None),
+        ("low_confidence_prediction",
+         _mask_to_wgs84(
+             np.isin(confidence_codes, [CATEGORY_LOW_CONFIDENCE_NON_WATER, CATEGORY_LOW_CONFIDENCE_WATER]) & valid
+             if confidence_codes is not None else None,
+             s1_transform, utm_crs),
+         None, confidence_codes is not None),
+        ("model_disagreement",
+         _mask_to_wgs84(
+             (flood_mask ^ baseline_mask) & valid if flood_mask is not None else None,
+             s1_transform, utm_crs),
+         (disagreement_summary or {}).get("disagreement_area_km2") if disagreement_summary else None,
+         flood_mask is not None),
     ]
     for layer_key, geom, layer_area, available in layer_specs:
         geometry_wkb = from_shape(simplify_if_large(geom), srid=4326) if geom is not None else None
@@ -434,6 +488,8 @@ def _execute(db, repo, area, run, run_dir: Path, start, end, model_dir, orbit, p
                 "confirmed_crop_damage": False,
                 "sar_unit": s1_unit,
                 "sar_converted_to_db": s1_unit == "linear",
+                "confidence_summary": confidence_summary,
+                "model_baseline_disagreement": disagreement_summary,
             },
         )
     )
@@ -474,6 +530,8 @@ def _execute(db, repo, area, run, run_dir: Path, start, end, model_dir, orbit, p
             "model_version": _model_version(model_dir) if model_dir else None,
             "checkpoint_sha256": _checkpoint_hash(model_dir) if model_dir else None,
             "probability_threshold": probability_threshold,
+            "confidence_summary": confidence_summary,
+            "disagreement_summary": disagreement_summary,
             "note": "Custom U-Net checkpoint was not available; ML layer omitted." if not model_dir else None,
         },
         "agricultural_classes": agricultural_classes,

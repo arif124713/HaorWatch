@@ -14,3 +14,6 @@ class ReportResponse(BaseModel):
     created_at: datetime
     data_as_of: datetime | None = None
     caveats: list[str] = []
+    # Machine-readable persisted snapshot the narrative was built from
+    # (Feature F). None for reports persisted before this field existed.
+    structured_data: dict | None = None
