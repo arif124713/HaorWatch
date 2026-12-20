@@ -38,3 +38,8 @@ class ComparisonResponse(BaseModel):
 class ComparisonLayersResponse(BaseModel):
     comparison_id: uuid.UUID
     layers: list[dict]
+    # Recomputed layer areas are cross-checked against the persisted comparison
+    # metrics; ``False`` means the two disagree (e.g. rasters changed after the
+    # comparison was stored) and the metrics endpoint may be out of date.
+    metrics_consistent: bool | None = None
+    metrics_note: str | None = None

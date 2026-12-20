@@ -252,3 +252,218 @@ def test_comparison_api_requires_operator_key_and_roundtrips():
     layers = client.get(f"/api/v1/comparisons/{body['comparison_id']}/layers")
     assert layers.status_code == 200
     assert client.get(f"/api/v1/comparisons/{uuid.uuid4()}").status_code == 404
+
+
+# --- review findings: intra-run alignment, pixel area, overlap ---------------
+
+
+def test_zero_jointly_observed_raises_no_overlap():
+    from app.geospatial.change import NoOverlapError
+
+    z = np.zeros((2, 2), dtype=bool)
+    v = np.ones((2, 2), dtype=bool)
+    with pytest.raises(NoOverlapError):
+        compute_change(z, ~v, z, v, pixel_area_km2=PX)  # earlier never valid
+
+
+def test_service_maps_zero_overlap_to_explicit_error():
+    area = uuid.uuid4()
+    earlier = _run(area, days=0)
+    later = _run(area, days=10)
+    e = np.zeros((2, 3), dtype=bool)
+    invalid = np.zeros((2, 3), dtype=bool)
+    svc, _repo = _service([earlier, later], {
+        earlier.id: (e, invalid),
+        later.id: (e, np.ones((2, 3), dtype=bool)),
+    })
+    with pytest.raises(AppError) as exc:
+        svc.create_comparison(earlier.id, later.id)
+    assert exc.value.code == "COMPARISON_NO_OVERLAP"
+
+
+@pytest.mark.parametrize("transform", [Affine(10, 1, 0, 1, -10, 0), Affine(0, 10, 0, 10, 0, 0)])
+def test_rotated_or_sheared_transform_rejected_for_area(transform):
+    from app.services.comparison_service import _pixel_area_km2
+
+    with pytest.raises(AppError) as exc:
+        _pixel_area_km2(transform, "EPSG:32646")
+    assert exc.value.code == "COMPARISON_GRID_MISMATCH"
+
+
+def test_geographic_crs_rejected_for_area():
+    from app.services.comparison_service import _pixel_area_km2
+
+    with pytest.raises(AppError) as exc:
+        _pixel_area_km2(Affine(0.0001, 0, 0, 0, -0.0001, 0), "EPSG:4326")
+    assert exc.value.code == "COMPARISON_GRID_MISMATCH"
+
+
+def test_projected_non_metre_units_rejected():
+    from app.services.comparison_service import _pixel_area_km2
+
+    with pytest.raises(AppError):
+        _pixel_area_km2(Affine(10, 0, 0, 0, -10, 0), "+proj=laea +lat_0=24 +lon_0=92 +units=km")
+
+
+def test_same_shape_shifted_transform_rejected():
+    svc, repo, earlier, later = _setup()
+    base = svc.raster_loader
+
+    def loader(run_id):
+        r = base(run_id)
+        if run_id == later.id:
+            return RunRaster(mask=r.mask, valid=r.valid,
+                             transform=Affine(10, 0, 500, 0, -10, 500), crs=r.crs)
+        return r
+
+    svc.raster_loader = loader
+    with pytest.raises(AppError) as exc:
+        svc.create_comparison(earlier.id, later.id)
+    assert exc.value.code == "COMPARISON_GRID_MISMATCH"
+
+
+def test_different_crs_between_runs_rejected():
+    svc, repo, earlier, later = _setup()
+    base = svc.raster_loader
+
+    def loader(run_id):
+        r = base(run_id)
+        if run_id == later.id:
+            return RunRaster(mask=r.mask, valid=r.valid, transform=r.transform, crs="EPSG:32645")
+        return r
+
+    svc.raster_loader = loader
+    with pytest.raises(AppError) as exc:
+        svc.create_comparison(earlier.id, later.id)
+    assert exc.value.code == "COMPARISON_GRID_MISMATCH"
+
+
+def test_within_run_mask_vs_sar_transform_mismatch_rejected():
+    svc, repo, earlier, later = _setup()
+    base = svc.raster_loader
+
+    def loader(run_id):
+        r = base(run_id)
+        if run_id == later.id:
+            return RunRaster(mask=r.mask, valid=r.valid, transform=r.transform, crs=r.crs,
+                             sar_transform=Affine(10, 0, 100, 0, -10, 100), sar_crs=r.crs)
+        return r
+
+    svc.raster_loader = loader
+    with pytest.raises(AppError) as exc:
+        svc.create_comparison(earlier.id, later.id)
+    assert exc.value.code == "COMPARISON_GRID_MISMATCH"
+    assert "SAR raster transform" in exc.value.message
+
+
+def test_within_run_validity_shape_mismatch_rejected():
+    svc, repo, earlier, later = _setup()
+    base = svc.raster_loader
+
+    def loader(run_id):
+        r = base(run_id)
+        if run_id == later.id:
+            return RunRaster(mask=r.mask, valid=np.ones((5, 5), dtype=bool),
+                             transform=r.transform, crs=r.crs)
+        return r
+
+    svc.raster_loader = loader
+    with pytest.raises(AppError) as exc:
+        svc.create_comparison(earlier.id, later.id)
+    assert exc.value.code == "COMPARISON_GRID_MISMATCH"
+
+
+def test_nodata_in_one_observation_excluded_from_denominators():
+    earlier = np.array([[True, True, False, False]])
+    later = np.array([[True, False, True, False]])
+    e_valid = np.array([[True, True, True, True]])
+    l_valid = np.array([[True, True, False, False]])  # later unobserved on cols 2-3
+    result = compute_change(earlier, e_valid, later, l_valid, pixel_area_km2=PX)
+    m = result.metrics()
+    # Jointly observed = cols 0-1: earlier water 2 px, later water 1 px.
+    assert m["jointly_observed_pixel_count"] == 2
+    assert m["newly_detected_area_km2"] == 0.0
+    assert m["retreat_area_km2"] == pytest.approx(PX)
+    assert m["net_change_km2"] == pytest.approx(-PX)
+    assert m["percent_change"] == pytest.approx(-50.0)
+    # The later-unobserved col 2 (later water True) is never counted as change.
+    assert m["category_areas_km2"]["unobserved"] == pytest.approx(2 * PX)
+
+
+def _write_run_dir(tmp_path, *, sar_transform=None, mask_transform=None, sar_nodata=np.nan,
+                   sar_values=None):
+    import rasterio
+    from rasterio.transform import from_origin
+
+    mask_t = mask_transform or from_origin(0, 30, 10, 10)
+    sar_t = sar_transform or mask_t
+    run_dir = tmp_path / "runs" / "run-under-test"
+    run_dir.mkdir(parents=True)
+    with rasterio.open(run_dir / "flood_mask.tif", "w", driver="GTiff", height=3, width=3,
+                       count=1, dtype="uint8", crs="EPSG:32646", transform=mask_t) as dst:
+        dst.write((np.eye(3) > 0).astype("uint8"), 1)
+    data = sar_values if sar_values is not None else np.full((2, 3, 3), -12.0, dtype=np.float32)
+    with rasterio.open(run_dir / "s1_preprocessed.tif", "w", driver="GTiff", height=3, width=3,
+                       count=2, dtype="float32", crs="EPSG:32646", transform=sar_t,
+                       nodata=sar_nodata) as dst:
+        dst.write(np.asarray(data, dtype=np.float32))
+    return run_dir
+
+
+def test_loader_reports_both_grids_and_service_rejects_mismatch(tmp_path, monkeypatch):
+    from rasterio.transform import from_origin
+    from app.services.comparison_service import ComparisonService, default_raster_loader
+
+    _write_run_dir(tmp_path, sar_transform=from_origin(500, 530, 10, 10))
+    monkeypatch.setattr(get_settings(), "data_root", str(tmp_path))
+    raster = default_raster_loader("run-under-test")
+    # Both grids are recorded, so the mismatch is detectable rather than hidden
+    # behind equal shapes.
+    assert tuple(raster.sar_transform) != tuple(raster.transform)
+    with pytest.raises(AppError) as exc:
+        ComparisonService._validate_run_raster(raster, "run-under-test")
+    assert exc.value.code == "COMPARISON_GRID_MISMATCH"
+    assert "SAR raster transform" in exc.value.message
+
+
+def test_default_loader_excludes_finite_nodata_sentinel_from_validity(tmp_path, monkeypatch):
+    from app.services.comparison_service import default_raster_loader
+
+    values = np.full((2, 3, 3), -12.0, dtype=np.float32)
+    values[:, 0, 0] = -9999.0  # declared nodata sentinel, not an observation
+    _write_run_dir(tmp_path, sar_nodata=-9999.0, sar_values=values)
+    monkeypatch.setattr(get_settings(), "data_root", str(tmp_path))
+    raster = default_raster_loader("run-under-test")
+    assert raster.valid[0, 0] == False  # noqa: E712
+    assert bool(raster.valid[1, 1]) is True
+
+
+def test_default_loader_rejects_non_binary_mask(tmp_path, monkeypatch):
+    import rasterio
+    from rasterio.transform import from_origin
+    from app.services.comparison_service import default_raster_loader
+
+    run_dir = tmp_path / "runs" / "bad-mask"
+    run_dir.mkdir(parents=True)
+    with rasterio.open(run_dir / "flood_mask.tif", "w", driver="GTiff", height=2, width=2,
+                       count=1, dtype="float32", crs="EPSG:32646",
+                       transform=from_origin(0, 20, 10, 10)) as dst:
+        dst.write(np.array([[0.0, 0.5], [1.0, np.nan]], dtype="float32"), 1)
+    monkeypatch.setattr(get_settings(), "data_root", str(tmp_path))
+    with pytest.raises(AppError) as exc:
+        default_raster_loader("bad-mask")
+    assert exc.value.code == "COMPARISON_INPUT_INVALID"
+
+
+def test_layers_flag_persisted_metrics_inconsistency():
+    svc, repo, earlier, later = _setup()
+    resp = svc.create_comparison(earlier.id, later.id)
+    layers = svc.layers(resp.comparison_id)
+    assert layers.metrics_consistent is True
+    assert layers.metrics_note is None
+
+    row = repo.get_comparison(resp.comparison_id)
+    row.metrics = {**row.metrics, "category_areas_km2": {**row.metrics["category_areas_km2"], "newly_detected_water": 999.0}}
+    layers2 = svc.layers(resp.comparison_id)
+    assert layers2.metrics_consistent is False
+    assert "newly_detected_water" in (layers2.metrics_note or "")

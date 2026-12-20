@@ -30,6 +30,14 @@ CATEGORY_NEWLY_DETECTED_WATER = 2
 CATEGORY_WATER_RETREAT = 3
 CATEGORY_STABLE_NON_WATER = 4
 
+class NoOverlapError(ValueError):
+    """Raised when the two observations share no valid observed pixel.
+
+    A change result over zero jointly observed pixels would be an area of
+    nothing misinterpreted as 'no change'; it is refused explicitly instead.
+    """
+
+
 CATEGORY_NAMES = {
     CATEGORY_UNOBSERVED: "unobserved",
     CATEGORY_PERSISTENT_WATER: "persistent_water",
@@ -129,6 +137,13 @@ def compute_change(
     codes = categorize_change(earlier_mask, earlier_valid, later_mask, later_valid)
     px = float(pixel_area_km2)
 
+    observed = np.asarray(earlier_valid, dtype=bool) & np.asarray(later_valid, dtype=bool)
+    if not observed.any():
+        raise NoOverlapError(
+            "The two observations share no jointly observed valid pixel; "
+            "no change result can be computed."
+        )
+
     areas: dict[str, float] = {}
     counts: dict[str, int] = {}
     for code, name in CATEGORY_NAMES.items():
@@ -140,7 +155,6 @@ def compute_change(
     later = np.asarray(later_mask, dtype=bool)
     e_valid = np.asarray(earlier_valid, dtype=bool)
     l_valid = np.asarray(later_valid, dtype=bool)
-    observed = e_valid & l_valid
 
     earlier_area = round(float((earlier & e_valid).sum()) * px, 6)
     later_area = round(float((later & l_valid).sum()) * px, 6)

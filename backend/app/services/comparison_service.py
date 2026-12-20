@@ -55,14 +55,26 @@ METHODOLOGY = (
 
 
 class RunRaster:
-    """Loaded retained rasters for one run."""
+    """Loaded retained rasters for one run.
 
-    def __init__(self, mask, valid, transform, crs, probability=None):
+    ``transform``/``crs`` describe the flood-mask raster. ``sar_transform`` and
+    ``sar_crs`` describe the SAR raster the validity mask was derived from, so
+    the service can prove mask and validity share one grid instead of assuming
+    it from matching shapes.
+    """
+
+    def __init__(self, mask, valid, transform, crs, probability=None,
+                 sar_transform=None, sar_crs=None, mask_nodata=None,
+                 sar_nodata=None):
         self.mask = mask
         self.valid = valid
         self.transform = transform
         self.crs = crs
         self.probability = probability
+        self.sar_transform = sar_transform
+        self.sar_crs = sar_crs
+        self.mask_nodata = mask_nodata
+        self.sar_nodata = sar_nodata
 
 
 def default_raster_loader(run_id) -> RunRaster:
@@ -79,18 +91,39 @@ def default_raster_loader(run_id) -> RunRaster:
             422,
         )
     with rasterio.open(mask_path) as src:
-        mask = src.read(1) > 0.5
+        raw_mask = src.read(1)
         transform, crs = src.transform, src.crs
-    # Validity: prefer the preprocessed SAR grid (finite == observed); fall
-    # back to the raw S1 export. The flood mask alone cannot distinguish
-    # "observed dry" from "unobserved", so a validity source is required.
+        mask_nodata = src.nodata
+    # The flood mask is a thresholded class raster: only 0/1 (or its declared
+    # nodata) are meaningful. Anything else means a corrupted or miswritten
+    # artifact, which must not be silently thresholded.
+    finite_mask = np.isfinite(raw_mask)
+    allowed = np.isclose(raw_mask, 0.0) | np.isclose(raw_mask, 1.0)
+    if mask_nodata is not None and np.isfinite(float(mask_nodata)):
+        allowed |= np.isclose(raw_mask, float(mask_nodata))
+    if not finite_mask.all() or not allowed.all():
+        raise AppError(
+            "COMPARISON_INPUT_INVALID",
+            "Retained flood-mask raster contains non-binary values (expected 0/1 or declared nodata).",
+            422,
+        )
+    mask = raw_mask > 0.5
+
+    # Validity: prefer the preprocessed SAR grid; fall back to the raw S1
+    # export. The flood mask alone cannot distinguish "observed dry" from
+    # "unobserved", so a validity source is required. Declared finite nodata
+    # sentinels are excluded -- a sentinel is not an observation.
     valid = None
+    sar_transform = sar_crs = sar_nodata = None
     for name in ("s1_preprocessed.tif", "s1.tif"):
         path = run_dir / name
         if path.exists():
             with rasterio.open(path) as src:
                 data = src.read().astype(np.float32)
+                sar_transform, sar_crs, sar_nodata = src.transform, src.crs, src.nodata
             valid = np.isfinite(data).all(axis=0)
+            if sar_nodata is not None and np.isfinite(float(sar_nodata)):
+                valid &= ~np.isclose(data, float(sar_nodata)).any(axis=0)
             break
     if valid is None:
         raise AppError(
@@ -103,17 +136,51 @@ def default_raster_loader(run_id) -> RunRaster:
     if prob_path.exists():
         with rasterio.open(prob_path) as src:
             probability = src.read(1).astype(np.float32)
-    return RunRaster(mask=mask, valid=valid, transform=transform, crs=crs, probability=probability)
+    return RunRaster(
+        mask=mask, valid=valid, transform=transform, crs=crs,
+        probability=probability, sar_transform=sar_transform, sar_crs=sar_crs,
+        mask_nodata=mask_nodata, sar_nodata=sar_nodata,
+    )
 
 
-def _pixel_area_km2(transform) -> float:
-    if abs(transform.a) <= 1 or abs(transform.e) <= 1:
+def _pixel_area_km2(transform, crs) -> float:
+    """Pixel area (km2) for a north-up projected grid.
+
+    ``abs(a * e)`` is only the pixel area when the affine transform has no
+    rotation/shear terms (b = d = 0) and the CRS is projected in metres. Both
+    assumptions are validated explicitly instead of being silently relied on.
+    """
+    if abs(float(transform.b)) > 1e-9 or abs(float(transform.d)) > 1e-9:
         raise AppError(
             "COMPARISON_GRID_MISMATCH",
-            "Run raster is in degree units; area change requires a projected (metre) grid.",
+            "Rotated/sheared raster grids are not supported for area change; "
+            "reproject to a north-up grid first.",
             422,
         )
-    return abs(float(transform.a) * float(transform.e)) / 1e6
+    try:
+        from pyproj import CRS
+
+        parsed = CRS.from_user_input(crs) if crs is not None else None
+    except Exception as exc:  # noqa: BLE001 - unparseable CRS is a grid failure
+        raise AppError("COMPARISON_GRID_MISMATCH", f"Raster CRS is not parseable: {crs!r}.", 422) from exc
+    if parsed is None:
+        raise AppError("COMPARISON_GRID_MISMATCH", "Run raster has no CRS; area change is undefined.", 422)
+    if parsed.is_geographic:
+        raise AppError(
+            "COMPARISON_GRID_MISMATCH",
+            "Run raster is in a geographic (degree) CRS; area change requires a projected (metre) grid.",
+            422,
+        )
+    unit = parsed.axis_info[0].unit_name.lower() if parsed.axis_info else ""
+    if unit not in ("metre", "meter"):
+        raise AppError(
+            "COMPARISON_GRID_MISMATCH",
+            f"Run raster CRS units must be metres for area change, got {unit or 'unknown'!r}.",
+            422,
+        )
+    if abs(float(transform.a)) <= 0 or abs(float(transform.e)) <= 0:
+        raise AppError("COMPARISON_GRID_MISMATCH", "Raster pixel size must be positive.", 422)
+    return abs(float(transform.a)) * abs(float(transform.e)) / 1e6
 
 
 class ComparisonService:
@@ -136,10 +203,7 @@ class ComparisonService:
         l_raster = self.raster_loader(later.id)
         self._validate_raster_grids(earlier, later, e_raster, l_raster)
 
-        result = compute_change(
-            e_raster.mask, e_raster.valid, l_raster.mask, l_raster.valid,
-            pixel_area_km2=_pixel_area_km2(e_raster.transform),
-        )
+        result = self._compute(e_raster, l_raster)
         limitations = self._limitations(earlier, later)
         metrics = result.metrics()
         config = {
@@ -185,10 +249,7 @@ class ComparisonService:
         e_raster = self.raster_loader(earlier.id)
         l_raster = self.raster_loader(later.id)
         self._validate_raster_grids(earlier, later, e_raster, l_raster)
-        result = compute_change(
-            e_raster.mask, e_raster.valid, l_raster.mask, l_raster.valid,
-            pixel_area_km2=_pixel_area_km2(e_raster.transform),
-        )
+        result = self._compute(e_raster, l_raster)
         from app.geospatial.reprojection import reproject_geometry
 
         items = []
@@ -220,12 +281,57 @@ class ComparisonService:
 
                     item["geometry"] = mapping(geom_wgs84)
             items.append(item)
-        return ComparisonLayersResponse(comparison_id=row.id, layers=items)
+        consistent, note = self._metrics_consistency(row, result)
+        return ComparisonLayersResponse(
+            comparison_id=row.id, layers=items,
+            metrics_consistent=consistent, metrics_note=note,
+        )
+
+    @staticmethod
+    def _metrics_consistency(row, result) -> tuple[bool | None, str | None]:
+        """Cross-check recomputed category areas against the persisted metrics."""
+        persisted = (row.metrics or {}).get("category_areas_km2")
+        if not isinstance(persisted, dict):
+            return None, "Persisted comparison metrics are unavailable for cross-checking."
+        mismatched = []
+        for key, area in result.category_areas_km2.items():
+            old = persisted.get(key)
+            if old is None:
+                mismatched.append(key)
+                continue
+            tolerance = max(1e-6, abs(float(old)) * 1e-6)
+            if abs(float(old) - float(area)) > tolerance:
+                mismatched.append(key)
+        if mismatched:
+            return False, (
+                "Recomputed layer areas differ from the persisted comparison metrics for: "
+                + ", ".join(sorted(mismatched))
+                + ". Retained rasters may have changed since the comparison was stored; "
+                "treat the metrics endpoint as potentially out of date."
+            )
+        return True, None
 
     def metrics(self, comparison_id) -> ComparisonResponse:
         return self.get_comparison(comparison_id)
 
     # -- internals ----------------------------------------------------------
+
+    @staticmethod
+    def _compute(e_raster, l_raster):
+        from app.geospatial.change import NoOverlapError
+
+        try:
+            return compute_change(
+                e_raster.mask, e_raster.valid, l_raster.mask, l_raster.valid,
+                pixel_area_km2=_pixel_area_km2(e_raster.transform, e_raster.crs),
+            )
+        except NoOverlapError as exc:
+            raise AppError(
+                "COMPARISON_NO_OVERLAP",
+                "The two observations share no jointly observed valid pixel; "
+                "no change result can be computed.",
+                422,
+            ) from exc
 
     def _run(self, run_id, missing_ok: bool = False):
         run = self.repo.get(run_id)
@@ -293,7 +399,47 @@ class ComparisonService:
                     422,
                 )
 
+    @staticmethod
+    def _validate_run_raster(raster, label: str) -> None:
+        """Prove that one run's mask, validity, and probability share a grid.
+
+        Shape equality alone is not alignment: a raster can match dimensions
+        while covering a different extent. CRS, affine transform and extent of
+        the SAR/validity raster must therefore match the flood-mask raster.
+        """
+        if np.asarray(raster.valid).shape != np.asarray(raster.mask).shape:
+            raise AppError(
+                "COMPARISON_GRID_MISMATCH",
+                f"{label}: validity raster shape differs from the flood mask.",
+                422,
+            )
+        if raster.sar_transform is not None or raster.sar_crs is not None:
+            if str(raster.sar_crs) != str(raster.crs):
+                raise AppError(
+                    "COMPARISON_GRID_MISMATCH",
+                    f"{label}: SAR raster CRS ({raster.sar_crs}) differs from the flood mask CRS ({raster.crs}).",
+                    422,
+                )
+            if raster.sar_transform is None or any(
+                abs(float(getattr(raster.sar_transform, k)) - float(getattr(raster.transform, k))) > 1e-6
+                for k in "abcdef"
+            ):
+                raise AppError(
+                    "COMPARISON_GRID_MISMATCH",
+                    f"{label}: SAR raster transform differs from the flood mask transform; "
+                    "validity and mask do not share one grid.",
+                    422,
+                )
+        if raster.probability is not None and np.asarray(raster.probability).shape != np.asarray(raster.mask).shape:
+            raise AppError(
+                "COMPARISON_GRID_MISMATCH",
+                f"{label}: probability raster shape differs from the flood mask.",
+                422,
+            )
+
     def _validate_raster_grids(self, earlier, later, e_raster, l_raster) -> None:
+        self._validate_run_raster(e_raster, "earlier run")
+        self._validate_run_raster(l_raster, "later run")
         if e_raster.mask.shape != l_raster.mask.shape:
             raise AppError(
                 "COMPARISON_GRID_MISMATCH",
