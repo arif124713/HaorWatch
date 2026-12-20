@@ -6,6 +6,7 @@ from app.models.analysis_summary import AnalysisSummary
 from app.models.analysis_metric import AnalysisMetric
 from app.models.analysis_layer import AnalysisLayer
 from app.models.report import Report
+from app.models.analysis_comparison import AnalysisComparison
 
 __all__ = [
     "Base",
@@ -16,4 +17,5 @@ __all__ = [
     "AnalysisMetric",
     "AnalysisLayer",
     "Report",
+    "AnalysisComparison",
 ]

@@ -37,6 +37,12 @@ def get_provenance_service(db: Session = Depends(get_db)) -> ProvenanceService:
     return ProvenanceService(db)
 
 
+def get_comparison_service(db: Session = Depends(get_db)):
+    from app.services.comparison_service import ComparisonService
+
+    return ComparisonService(db)
+
+
 def get_analysis_runner():
     """Return the callable that executes a queued analysis in a subprocess.
 
