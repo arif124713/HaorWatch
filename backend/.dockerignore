@@ -1,0 +1,20 @@
+# Keep the deployment image small and free of local runtime state.
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest_cache
+.env
+*.log
+data/
+tests/
+venv/
+.venv/
+
+# Model bundles: ship only the default bundle (0.1.0) + the pointer.
+# Weights are not in Git; the image must carry the one active bundle.
+models/*
+!models/unet
+models/unet/*
+!models/unet/0.1.0
+!models/unet/default.txt

@@ -1,0 +1,3 @@
+# Never commit the seed database dump or staged Space content.
+seed/
+space-staging/

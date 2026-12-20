@@ -27,6 +27,10 @@ def create_app() -> FastAPI:
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
+        # Allow the HTTPS Vercel deployment to reach this API over the local
+        # network (Private Network Access preflight). Origin restriction is
+        # still enforced by ``allow_origins`` above.
+        allow_private_network=True,
     )
 
     @app.middleware("http")
