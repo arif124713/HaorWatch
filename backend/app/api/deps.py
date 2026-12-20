@@ -43,6 +43,12 @@ def get_comparison_service(db: Session = Depends(get_db)):
     return ComparisonService(db)
 
 
+def get_timeline_service(db: Session = Depends(get_db)):
+    from app.services.timeline_service import TimelineService
+
+    return TimelineService(db)
+
+
 def get_analysis_runner():
     """Return the callable that executes a queued analysis in a subprocess.
 
