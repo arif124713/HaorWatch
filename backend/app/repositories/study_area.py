@@ -13,6 +13,9 @@ class StudyAreaRepository:
             self.db.scalars(select(StudyArea).where(StudyArea.is_active.is_(True)).order_by(StudyArea.slug))
         )
 
+    def get_by_id(self, area_id) -> StudyArea | None:
+        return self.db.scalars(select(StudyArea).where(StudyArea.id == area_id)).first()
+
     def get_by_slug(self, slug: str) -> StudyArea | None:
         return self.db.scalars(select(StudyArea).where(StudyArea.slug == slug)).first()
 

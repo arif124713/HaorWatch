@@ -7,6 +7,8 @@ from app.models.analysis_metric import AnalysisMetric
 from app.models.analysis_layer import AnalysisLayer
 from app.models.report import Report
 from app.models.analysis_comparison import AnalysisComparison
+from app.models.exposure_asset import AssetExposure, ExposureAsset
+from app.models.admin_region import AdminRegion
 
 __all__ = [
     "Base",
@@ -18,4 +20,7 @@ __all__ = [
     "AnalysisLayer",
     "Report",
     "AnalysisComparison",
+    "ExposureAsset",
+    "AssetExposure",
+    "AdminRegion",
 ]
