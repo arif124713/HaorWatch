@@ -136,6 +136,32 @@ export function useRegionSummary(analysisId: string | undefined) {
   });
 }
 
+export function useAssetExposureGeoJson(analysisId: string | undefined) {
+  return useQuery({
+    queryKey: ['analyses', analysisId, 'exposures', 'geojson'],
+    queryFn: () => (analysisId ? apiClient.getAssetExposureGeoJson(analysisId) : null),
+    enabled: !!analysisId,
+    staleTime: Infinity,
+  });
+}
+
+export function useRegionsGeoJson(analysisId: string | undefined) {
+  return useQuery({
+    queryKey: ['analyses', analysisId, 'regions', 'geojson'],
+    queryFn: () => (analysisId ? apiClient.getRegionsGeoJson(analysisId) : null),
+    enabled: !!analysisId,
+    staleTime: Infinity,
+  });
+}
+
+export function useReportStructured(analysisId: string | undefined, language: ReportLanguage) {
+  return useQuery({
+    queryKey: ['analyses', analysisId, 'report-json', language],
+    queryFn: () => (analysisId ? apiClient.getReportJson(analysisId, language) : null),
+    enabled: !!analysisId,
+  });
+}
+
 export function useReport(analysisId: string | undefined, language: ReportLanguage) {
   return useQuery({
     queryKey: ['analyses', analysisId, 'report', language],

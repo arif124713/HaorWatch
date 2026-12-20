@@ -251,7 +251,7 @@ export interface ReportResponse {
 }
 
 /** Machine-readable report (GET /analyses/{id}/reports/{lang}/json). */
-export interface ReportJsonResponse extends Omit<ReportResponse, 'structured_data'> {
+export interface ReportJsonResponse extends Omit<ReportResponse, 'structured_data' | 'created_at'> {
   created_at: string | null;
   structured_data: Record<string, unknown> | null;
   prompt_version: string;
