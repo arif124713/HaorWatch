@@ -126,3 +126,31 @@ def test_timeline_api_endpoints():
     summary = client.get("/api/v1/study-areas/hakaluki-haor/history/summary")
     assert summary.status_code == 200
     assert client.get("/api/v1/study-areas/unknown-slug/timeline").status_code == 404
+
+
+def test_duplicate_and_missing_observation_references_are_handled():
+    from app.services.timeline_service import TimelineService
+
+    area = AREA  # same study area the _run helper attaches runs to
+    dated = _run(0)
+    duplicate = _run(0)  # same observation window -> zero-day gap
+    undated = SimpleNamespace(
+        id=uuid.uuid4(), study_area_id=area.id, status="completed",
+        observation_start=None, observation_end=None, model_version="0.1.0",
+        permanent_water_mask_applied=True, validation_status="not_available",
+        processing_config={}, created_at=BASE + timedelta(days=5),
+        completed_at=BASE + timedelta(days=6),
+    )
+    summaries = {dated.id: _summary(1.0), duplicate.id: _summary(2.0), undated.id: _summary(3.0)}
+    svc = TimelineService(
+        repo=FakeTimelineRepo([dated, duplicate, undated], summaries),
+        area_repo=FakeAreaRepo(),
+    )
+    tl = svc.timeline("hakaluki-haor")
+    by_id = {p.analysis_id: p for p in tl.points}
+    # An undated run is never assigned a processing timestamp as its date.
+    assert by_id[undated.id].observation_reference is None
+    assert "no_observation_dates" in by_id[undated.id].warnings
+    # Duplicate observation dates produce an explicit zero-day gap, not a drop.
+    assert any(g.gap_days == 0.0 for g in tl.gaps)
+    assert tl.latest_observation_reference == duplicate.observation_end

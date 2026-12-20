@@ -155,7 +155,28 @@ class AdminRegionService:
             observation_end=run.observation_end,
             regions=outs,
             dataset_keys=sorted({r.dataset_key for r in regions}),
+            regions_overlap=self._regions_overlap(regions),
         )
+
+    @staticmethod
+    def _regions_overlap(regions) -> bool:
+        """Detect any spatial overlap between imported region polygons.
+
+        Overlapping boundaries would make the per-region rows double-count if
+        summed, so the response flags them as independent summaries.
+        """
+        geoms = []
+        for region in regions:
+            geom = geometry_to_shapely(region.geometry)
+            if geom is not None and not geom.is_empty:
+                geoms.append(geom)
+        for i in range(len(geoms)):
+            for j in range(i + 1, len(geoms)):
+                if geoms[i].intersects(geoms[j]):
+                    overlap = geoms[i].intersection(geoms[j])
+                    if not overlap.is_empty and projected_area_km2(overlap) > 1e-9:
+                        return True
+        return False
 
     def regions_geojson(self, run_id) -> dict:
         summary = self.region_summary(run_id)

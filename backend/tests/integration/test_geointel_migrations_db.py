@@ -47,6 +47,10 @@ def isolated_schema():
 def engine(isolated_schema):
     eng = create_engine(TEST_URL)
     ext_schemas = discover_extension_schemas(eng)
+    # The catalog query above opened a pooled connection WITHOUT the
+    # search_path listener; dispose so every later connection is fresh and
+    # isolated (otherwise create_all/drop_all would target the public schema).
+    eng.dispose()
     path = build_search_path(isolated_schema, ext_schemas)
 
     @event.listens_for(eng, "connect")
@@ -74,9 +78,12 @@ def engine(isolated_schema):
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
     from app.models.base import Base
 
-    Base.metadata.create_all(eng, tables=tables, checkfirst=True)
+    # checkfirst=False: the search_path pins the isolated schema first, so the
+    # tables are always created there. With checkfirst=True an alembic-migrated
+    # public schema would make SQLAlchemy skip creation and silently use public.
+    Base.metadata.create_all(eng, tables=tables, checkfirst=False)
     yield eng
-    Base.metadata.drop_all(eng, tables=tables, checkfirst=True)
+    Base.metadata.drop_all(eng, tables=tables, checkfirst=False)
     eng.dispose()
 
 
@@ -86,7 +93,7 @@ def seeded(engine):
 
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     with factory() as db:
-        area = StudyArea(slug="test-haor", name="Test Haor", boundary=None)
+        area = StudyArea(slug=f"test-haor-{uuid.uuid4().hex[:8]}", name="Test Haor", boundary=None)
         db.add(area)
         db.flush()
         runs = []

@@ -556,3 +556,24 @@ def test_dataset_replacement_drops_removed_assets_and_their_exposures(monkeypatc
     assert {a.asset_id for a in repo.assets} == {"synthetic-village-1", "synthetic-road-1"}
     kept_pks = {a.id for a in repo.assets}
     assert all(r.asset_id in kept_pks for r in repo.exposures[run.id])
+
+
+def test_overlapping_regions_are_flagged_as_independent_summaries():
+    area = _area()
+    run = _run(area)
+    repo = FakeExposureRepo()
+    svc = AdminRegionService(
+        repo=repo, analysis_repo=FakeAnalysisRepo(run, None), area_repo=FakeAreaRepo(area)
+    )
+    svc.import_regions(slug="hakaluki-haor", dataset_key="synthetic-regions",
+                       geojson=json.loads((FIXTURES / "demo_admin_regions.geojson").read_text(encoding="utf-8")))
+    summary = svc.region_summary(run.id)
+    assert summary.regions_overlap is False  # fixture regions are adjacent only
+
+    from types import SimpleNamespace as _NS
+    repo.regions.append(_NS(
+        region_code="SYN-OVERLAP", region_name="Overlapping", admin_level="union",
+        dataset_key="synthetic-regions",
+        geometry=MultiPolygon([box(92.03, 24.60, 92.06, 24.63)]),
+    ))
+    assert svc.region_summary(run.id).regions_overlap is True

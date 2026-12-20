@@ -72,7 +72,10 @@ class TimelineService:
 
         types = sorted({p.observation_type for p in points})
         gaps = self._gaps(points)
-        latest = points[-1].observation_reference if points else None
+        # Undated runs sort last but are not "latest": take the newest real
+        # observation timestamp among dated points.
+        dated_refs = [p.observation_reference for p in points if p.observation_reference is not None]
+        latest = max(dated_refs) if dated_refs else None
         freshness = None
         is_stale = False
         if latest is not None:
@@ -165,6 +168,8 @@ class TimelineService:
         if summary_of is not None:
             summary = summary_of(run.id)
         warnings: list[str] = []
+        if observation_reference(run) is None:
+            warnings.append("no_observation_dates")
         if summary is None:
             warnings.append("no_summary_persisted")
         if run.model_version is None:

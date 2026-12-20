@@ -36,6 +36,9 @@ class RegionSummaryResponse(BaseModel):
     observation_end: datetime | None = None
     regions: list[RegionSummaryOut]
     dataset_keys: list[str] = Field(default_factory=list)
+    # True when imported region polygons overlap: the rows are independent
+    # per-region summaries and must NOT be summed into a total.
+    regions_overlap: bool = False
     note: str = (
         "Areas are summarised over the portion of each region inside the "
         "study-area AOI. Valid-observed/unobserved areas require the run's "

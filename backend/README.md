@@ -51,7 +51,7 @@ the operator-only `POST /admin/analyses` (queued runs; execute them with
 (`/study-areas/{slug}/assets`, `GET /analyses/{id}/exposures[/geojson]`,
 operator `POST /admin/assets/import`), and admin-region summaries
 (`GET /analyses/{id}/regions[/geojson]`, operator
-`POST /admin/admin-regions/import`). Alembic head is `0005_admin_regions`.
+`POST /admin/admin-regions/import`). Alembic head is `0006_asset_exposure_fingerprint`.
 
 ## Environment
 
@@ -110,8 +110,9 @@ The run is labelled prepared in `processing_config`.
 
 - `app/api/v1/endpoints/` — HTTP layer, thin controllers.
 - `app/services/` — business logic; repositories injected, so contract tests run DB-free.
-- `app/models/` + `alembic/` — PostGIS schema (migrations `0001`–`0005`;
-  `0003` comparisons, `0004` assets/exposures, `0005` admin regions).
+- `app/models/` + `alembic/` — PostGIS schema (migrations `0001`–`0006`;
+  `0003` comparisons, `0004` assets/exposures, `0005` admin regions,
+  `0006` exposure-cache fingerprint).
 - `app/geospatial/` — raster IO, reprojection/UTM grids, masks, vectorize, area math.
 - `app/ml/` — U-Net, dataset, Otsu baseline, metrics, inference, registry, local trainer.
 - `app/integrations/` — GEE export client, optional Gemini report phrasing.

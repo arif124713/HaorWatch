@@ -14,13 +14,14 @@ from datetime import datetime
 
 
 def observation_reference(run) -> datetime | None:
-    """The timestamp that orders a run in time (observation end preferred)."""
-    return (
-        getattr(run, "observation_end", None)
-        or getattr(run, "observation_start", None)
-        or getattr(run, "completed_at", None)
-        or getattr(run, "created_at", None)
-    )
+    """The observation timestamp that orders a run in time, or None.
+
+    Only the observation window is a real observation date. Processing
+    timestamps (created/completed) are deliberately NOT used as a fallback:
+    a run with no observation dates is undated, and callers must surface
+    that rather than pretending a processing time was an acquisition date.
+    """
+    return getattr(run, "observation_end", None) or getattr(run, "observation_start", None)
 
 
 def observation_type(run) -> str:

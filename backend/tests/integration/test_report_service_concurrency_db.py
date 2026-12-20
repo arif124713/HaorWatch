@@ -181,12 +181,17 @@ def test_concurrent_get_report_returns_single_stored_report(factory):
     def call():
         db = factory()
         repo = AnalysisRepository(db)
+        synced = {"done": False}
         # Test-only hook: after the real lookup, record that it saw no report and
-        # block until both callers have completed their lookup.
+        # block until both callers have completed their lookup. Only the FIRST
+        # lookup per caller synchronises; the loser's post-conflict re-read must
+        # not wait on the two-party barrier again.
         def after_lookup(found):
             with lock:
                 lookup_results.append(found is None)
-            barrier.wait(timeout=10)
+            if not synced["done"]:
+                synced["done"] = True
+                barrier.wait(timeout=10)
 
         repo.after_report_lookup = after_lookup
         service = ReportService(db=db, repo=repo, llm=_DeterministicLLM())
@@ -210,23 +215,25 @@ def test_concurrent_get_report_returns_single_stored_report(factory):
         t.join(timeout=40)
 
     try:
-        # Both initial lookups must have seen no report.
-        assert len(lookup_results) == 2, lookup_results
-        assert all(lookup_results), f"a caller saw a pre-existing report: {lookup_results}"
+        # The two initial lookups must have seen no report. A third lookup is
+        # expected from the losing caller's post-conflict re-read (it finds the
+        # winner), so only the first two entries are the initial lookups.
+        assert len(lookup_results) >= 2, lookup_results
+        assert lookup_results[:2] == [True, True], f"an initial lookup saw a report: {lookup_results}"
 
         with factory() as db:
             rows = list(db.scalars(select(Report).where(Report.analysis_run_id == run_id)))
             assert len(rows) == 1, f"expected exactly one report, found {len(rows)}"
-            winner_id = rows[0].id
             assert rows[0].language == "en"
             # Session still usable after any rollback.
             db.execute(select(Report).where(Report.analysis_run_id == run_id)).first()
 
-        # Both callers must have succeeded with the SAME stored report id.
+        # ReportResponse.analysis_id is the analysis RUN id (API contract), not
+        # the report primary key: both callers must return the same run id.
         ok = [o for o in outcomes if o[0] == "ok"]
         assert len(ok) == 2, outcomes
         returned_ids = {o[1] for o in ok}
-        assert returned_ids == {winner_id}, f"callers returned {returned_ids}, stored {winner_id}"
+        assert returned_ids == {run_id}, f"callers returned {returned_ids}, run {run_id}"
     finally:
         _cleanup(factory, area_id, run_id)
 
@@ -304,11 +311,12 @@ def test_losing_session_observes_unique_conflict_then_recovers(factory):
             rows = list(db.scalars(select(Report).where(Report.analysis_run_id == run_id)))
             assert len(rows) == 1, f"expected exactly one report, found {len(rows)}"
             stored_id = rows[0].id
-        assert winner_report_id == [stored_id], (winner_report_id, stored_id)
+        # analysis_id is the run id; the report PK is internal (stored_id).
+        assert winner_report_id == [run_id], (winner_report_id, run_id)
         assert True in loser_saw_conflict, f"loser never hit an IntegrityError: {loser_saw_conflict}"
         recovered = [entry for entry in loser_saw_conflict if isinstance(entry, tuple)]
         assert recovered and recovered[0][0] == "recovered", loser_saw_conflict
-        assert recovered[0][1] == stored_id, "loser did not return the winner's report id"
+        assert recovered[0][1] == run_id, "loser did not return the winner's analysis id"
     finally:
         _cleanup(factory, area_id, run_id)
 
@@ -341,7 +349,7 @@ def test_second_request_reuses_stored_report(factory):
             rows = list(db.scalars(select(Report).where(Report.analysis_run_id == run_id)))
         assert len(rows) == 1
         assert first.body == second.body
-        assert first.analysis_id == rows[0].id
+        assert first.analysis_id == rows[0].analysis_run_id
     finally:
         _cleanup(factory, area_id, run_id)
 
