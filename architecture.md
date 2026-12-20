@@ -263,6 +263,19 @@ docker compose up -d db
 docker compose down
 ```
 
+## 8a. Geospatial intelligence expansion (Features A–F, Dec 2026)
+
+Implemented by extending the existing services/models; no existing endpoint or migration was altered.
+
+- **Change detection (A):** `app/geospatial/change.py` (pure partition: persistent / newly detected / retreat / stable non-water / unobserved; nodata never dry) + `ComparisonService` validating same-area, completion, ML-layer presence, temporal order and grid compatibility (persisted grid blocks *and* retained raster profiles). Persisted in `analysis_comparisons` (migration `0003`); category GeoJSON layers are recomputed on read from retained run rasters in `data/runs/<id>/` (`flood_mask.tif` + `s1_preprocessed.tif` validity), never resampled silently. Endpoints: `POST /analyses/compare` (operator), `GET /comparisons/{id}[/metrics|/layers]`.
+- **Confidence (B):** `app/ml/confidence.py` partitions prediction scores around the run threshold (high/low confidence water/non-water, intermediate, unobserved); finite scores outside [0,1] raise rather than clip. `run_analysis` persists `valid_coverage`, `high_confidence_water`, `low_confidence_prediction`, `model_disagreement` layers and writes `confidence_summary`/`model_baseline_disagreement` into summary metadata and `processing_config.ml`. Scores are called *model confidence scores*, never calibrated probabilities.
+- **Asset exposure (C):** `app/geospatial/imports.py` (all-or-nothing GeoJSON EPSG:4326 validation: IDs, duplicates, geometry validity, lon/lat ranges) + `app/geospatial/exposure.py` (UTM geometric intersection; AOI-scoped denominators; point distance; road lengths). Tables `exposure_assets`/`asset_exposures` (migration `0004`), import via `scripts/import_assets.py` or `POST /admin/assets/import`. No asset dataset is bundled; tests use labelled synthetic fixtures. Exposures are computed on first read and persisted per (run, asset), mirroring report persistence.
+- **Timeline (D):** `TimelineService` over `AnalysisRepository.timeline_runs` (completed runs, observation-window overlap, model-version filter; type/quality derived in-service). Gaps are explicit; monthly summaries average observations only. Endpoints under `/study-areas/{slug}/timeline` and `/history/summary`.
+- **Admin regions (E):** same import path (polygons, `region_code`, levels). Table `admin_regions` (migration `0005`). Summaries intersect regions with persisted ML/exposure/valid-coverage layers inside the AOI and report partial coverage; mapped-cropland totals are *not* derivable from persisted layers and stay null. No boundary dataset is bundled.
+- **Reports (F):** snapshot now carries observation semantics, coverage/valid fraction, checkpoint hash + threshold, available layers, confidence/disagreement, latest comparison and infrastructure-exposure summary (all guarded so legacy runs/repos without these fields still render), plus `generation {prompt_version, llm_model}`. Templates append sections only when values exist. `ReportResponse.structured_data` exposes the snapshot; `GET .../reports/{lang}/json` and `.../pdf` endpoints added (PDF via dependency-free Latin-1 renderer; Bangla returns documented 503).
+
+Migrations head is `0005_admin_regions`. Known limits: comparison/region/exposure reads need retained run rasters or persisted PostGIS layers respectively (older runs without `valid_coverage` report null valid/unobserved areas); exposure/region imports require operator-supplied authoritative data with attribution.
+
 ## 9. Parallel integration agreement
 - Backend owns canonical API contract.
 - Frontend base URL: `VITE_API_BASE_URL`; API prefix `/api/v1`.
