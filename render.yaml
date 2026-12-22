@@ -1,0 +1,35 @@
+# Render Blueprint — HaorWatch API (free tier)
+# Apply from the Render dashboard: New > Blueprint > arif124713/HaorWatch,
+# branch feat/geospatial-intelligence-upgrade. This creates:
+#   - haorwatch-db: free PostgreSQL 16 (PostGIS available; expires 30 days)
+#   - haorwatch-api: free Docker web service (spins down after 15 min idle)
+# Secrets prompted at apply time (sync: false) are never committed.
+services:
+  - type: web
+    name: haorwatch-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    branch: feat/geospatial-intelligence-upgrade
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: haorwatch-db
+          property: connectionString
+      - key: CORS_ORIGINS
+        value: https://haorwatch.vercel.app,http://localhost:5173,http://127.0.0.1:5173
+      - key: DEFAULT_STUDY_AREA_SLUG
+        value: hakaluki-haor
+      - key: OPERATOR_API_KEY
+        sync: false
+      - key: GOOGLE_EARTH_ENGINE_PROJECT
+        sync: false
+      - key: LLM_PROVIDER
+        value: none
+
+databases:
+  - name: haorwatch-db
+    plan: free
+    postgresVersion: "16"
