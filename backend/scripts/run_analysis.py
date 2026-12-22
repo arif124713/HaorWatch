@@ -543,6 +543,47 @@ def _execute(db, repo, area, run, run_dir: Path, start, end, model_dir, orbit, p
     }
 
     has_ml = model_dir is not None
+
+    # Persist the bundle's held-out evaluation (when present) so the
+    # Evaluation endpoint reflects this run. Failure here must not fail an
+    # otherwise completed analysis.
+    validation_status = run.validation_status
+    validation_note = run.validation_note
+    if model_dir:
+        try:
+            from sqlalchemy import select as _select
+
+            from app.ml.evaluate import metrics_rows_from_bundle
+            from app.models import DatasetAsset as _DatasetAsset
+
+            asset = db.scalars(
+                _select(_DatasetAsset).where(
+                    _DatasetAsset.dataset_key == "sen1floods11",
+                    _DatasetAsset.study_area_id == area.id,
+                )
+            ).first()
+            if asset is None:
+                asset = repo.upsert_dataset_asset(_DatasetAsset(
+                    study_area_id=area.id,
+                    dataset_key="sen1floods11",
+                    display_name="Sen1Floods11 (HandLabeled)",
+                    provider="Cloud to Street / NASA",
+                    data_type="raster",
+                    source_url="https://github.com/cloudtostreet/Sen1Floods11",
+                    source_version="v1.1",
+                    resolution_m=10.0,
+                    metadata_json={"label_type": "hand_labelled"},
+                ))
+            metric_rows, metric_meta = metrics_rows_from_bundle(
+                model_dir, run.id, asset.id if asset else None
+            )
+            if metric_rows:
+                repo.replace_metrics(run.id, metric_rows)
+                validation_status = metric_meta.get("validation_status", validation_status)
+                validation_note = metric_meta.get("validation_note", validation_note)
+        except Exception as exc:  # noqa: BLE001
+            print(f"WARNING: bundle metric persistence skipped: {exc}", file=sys.stderr)
+
     repo.update_run(
         run,
         status="completed",
@@ -554,6 +595,8 @@ def _execute(db, repo, area, run, run_dir: Path, start, end, model_dir, orbit, p
         baseline_method="otsu_thresholding",
         permanent_water_mask_applied=mask_applied,
         permanent_water_threshold=permanent_water_threshold if mask_applied else None,
+        validation_status=validation_status,
+        validation_note=validation_note,
         processing_config=processing_config,
     )
 

@@ -164,3 +164,57 @@ def test_positive_only_agreement_all_predicted_positive_is_recall_one():
     m = annotation_positive_agreement(pred, positive, valid)
     assert m["recall"] == 1.0
     assert m["false_negative"] == 0
+
+
+# --- bundle metrics conversion (evaluation backfill) -------------------------
+
+
+def test_metrics_rows_from_bundle_sen1floods_shape(tmp_path):
+    import json as _json
+    import uuid as _uuid
+
+    from app.ml.evaluate import metrics_rows_from_bundle
+
+    bundle = tmp_path / "0.1.0"
+    bundle.mkdir()
+    (bundle / "metrics_eval.json").write_text(_json.dumps({
+        "test_dataset": "sen1floods11_v1.1_handlabeled",
+        "split_strategy": "official_event_split",
+        "evaluated_at_utc": "2026-11-18T15:13:33Z",
+        "unet": {"precision": 0.81, "recall": 0.79, "f1": 0.80, "iou": 0.67,
+                 "true_positive": 10, "false_positive": 2, "true_negative": 90,
+                 "false_negative": 3, "test_pixel_count": 105},
+        "otsu_baseline": {"precision": 0.14, "recall": 0.5, "f1": 0.22, "iou": 0.12,
+                          "true_positive": 5, "false_positive": 30, "true_negative": 60,
+                          "false_negative": 5, "test_pixel_count": 100},
+        "limitations": ["labels may not represent haor conditions"],
+    }), encoding="utf-8")
+    rows, meta = metrics_rows_from_bundle(bundle, _uuid.uuid4(), _uuid.uuid4())
+    assert [r.method_key for r in rows] == ["custom_ml", "otsu_baseline"]
+    assert rows[0].iou_score == 0.67
+    assert rows[0].test_dataset_asset_id is not None
+    assert meta["validation_status"] == "internal_test_only"
+    assert rows[0].evaluated_at is not None
+
+
+def test_metrics_rows_from_bundle_incompatible_shape_returns_empty(tmp_path):
+    import json as _json
+
+    from app.ml.evaluate import metrics_rows_from_bundle
+
+    bundle = tmp_path / "0.4.0"
+    bundle.mkdir()
+    # 0.4.0 finetune shape: no top-level unet aggregate -> never invent metrics.
+    (bundle / "metrics_eval.json").write_text(_json.dumps({
+        "official_test_20": {"finetuned": {"iou": 0.61}},
+    }), encoding="utf-8")
+    rows, meta = metrics_rows_from_bundle(bundle, "run-id")
+    assert rows == []
+    assert meta == {}
+
+
+def test_metrics_rows_missing_file_returns_empty(tmp_path):
+    from app.ml.evaluate import metrics_rows_from_bundle
+
+    rows, meta = metrics_rows_from_bundle(tmp_path / "nope", "run-id")
+    assert rows == [] and meta == {}

@@ -143,3 +143,81 @@ def merge_confusion(total: dict, counts: dict) -> dict:
     for key in ("true_positive", "false_positive", "true_negative", "false_negative"):
         total[key] = total.get(key, 0) + counts.get(key, 0)
     return total
+
+
+def metrics_rows_from_bundle(bundle_dir, run_id, test_dataset_asset_id=None):
+    """Build ``AnalysisMetric`` rows from a bundle's ``metrics_eval.json``.
+
+    Only the Sen1Floods11 held-out shape (top-level ``unet`` /
+    ``otsu_baseline`` aggregates, as in bundles 0.1.0–0.3.0) is converted;
+    other shapes return ``[]`` so no metric is ever fabricated from an
+    incompatible file. Returns ``(rows, meta)`` where meta carries the
+    validation status/notes to record on the run.
+    """
+    import json
+    from datetime import datetime as _dt
+    from pathlib import Path as _Path
+
+    from app.models import AnalysisMetric
+
+    path = _Path(bundle_dir) / "metrics_eval.json"
+    if not path.exists():
+        return [], {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - a corrupt metrics file must not fail a run
+        return [], {}
+    if not isinstance(data, dict) or not isinstance(data.get("unet"), dict):
+        return [], {}
+
+    evaluated_at = None
+    raw_when = data.get("evaluated_at_utc") or data.get("evaluated_at")
+    if isinstance(raw_when, str):
+        try:
+            evaluated_at = _dt.fromisoformat(raw_when.replace("Z", "+00:00"))
+        except ValueError:
+            evaluated_at = None
+
+    limitations = data.get("limitations") or []
+    notes = "; ".join(str(x) for x in limitations) if limitations else None
+    split_strategy = data.get("split_strategy")
+
+    rows = []
+    for method_key, method_name, blob_key in (
+        ("custom_ml", "Custom ML Model", "unet"),
+        ("otsu_baseline", "Otsu SAR Thresholding", "otsu_baseline"),
+    ):
+        blob = data.get(blob_key)
+        if not isinstance(blob, dict):
+            continue
+        rows.append(AnalysisMetric(
+            analysis_run_id=run_id,
+            method_key=method_key,
+            method_name=method_name,
+            precision_score=blob.get("precision"),
+            recall_score=blob.get("recall"),
+            f1_score=blob.get("f1"),
+            iou_score=blob.get("iou"),
+            true_positive=blob.get("true_positive"),
+            false_positive=blob.get("false_positive"),
+            true_negative=blob.get("true_negative"),
+            false_negative=blob.get("false_negative"),
+            test_pixel_count=blob.get("test_pixel_count"),
+            test_dataset_asset_id=test_dataset_asset_id,
+            split_strategy=split_strategy,
+            evaluated_at=evaluated_at,
+            notes=notes,
+        ))
+    if not rows:
+        return [], {}
+    meta = {
+        "validation_status": "internal_test_only",
+        "validation_note": (
+            "Held-out Sen1Floods11 evaluation from the model bundle "
+            f"(test_dataset={data.get('test_dataset') or data.get('test_dataset_name') or 'sen1floods11'}"
+            f", split={split_strategy or 'unspecified'}). Internal held-out testing only; "
+            "no independent external validation."
+        ),
+        "test_dataset_name": data.get("test_dataset"),
+    }
+    return rows, meta
