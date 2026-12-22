@@ -115,3 +115,13 @@
   box-shadow: none !important;
   border: 1px solid #E5E7EB;
 }
+
+/* Small screens: keep feature popups and zoom controls within the viewport */
+@media (max-width: 640px) {
+  .leaflet-popup-content-wrapper {
+    max-width: min(82vw, 320px);
+  }
+  .leaflet-popup-content {
+    margin: 8px 10px !important;
+  }
+}

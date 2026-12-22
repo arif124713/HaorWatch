@@ -20,7 +20,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ layers, layerStates }) => 
   );
 
   return (
-    <div className="absolute bottom-6 left-4 z-[1000] flex flex-col gap-2 max-w-sm pointer-events-auto">
+    <div className="absolute bottom-3 left-3 sm:bottom-6 sm:left-4 z-[1000] flex flex-col gap-2 max-w-[calc(100vw-1.5rem)] sm:max-w-sm pointer-events-auto">
       {/* Dynamic Active Layers Legend */}
       <div className="rounded-xl border border-ink-border bg-white/95 px-3.5 py-2.5 text-xs shadow-xs backdrop-blur-xs">
         <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-ink mb-2 pb-1 border-b border-stone-100 text-[11px]">

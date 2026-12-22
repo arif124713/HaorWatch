@@ -250,7 +250,7 @@ export const OverviewPage: React.FC = () => {
           />
 
           {/* 4. Validation Status */}
-          <div className="rounded-xl border border-ink-border bg-white p-4.5 sm:p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-card-hover">
+          <div className="rounded-xl border border-ink-border bg-white p-4 sm:p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-card-hover">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-stone-600 shadow-2xs">

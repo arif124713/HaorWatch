@@ -42,7 +42,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({
 
   return (
     <div
-      className={`group relative flex flex-col justify-between rounded-xl border border-ink-border bg-white p-4.5 sm:p-5 shadow-xs transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-card-hover ${borderHighlight}`}
+      className={`group relative flex flex-col justify-between rounded-xl border border-ink-border bg-white p-4 sm:p-5 shadow-xs transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-card-hover ${borderHighlight}`}
     >
       <div>
         <div className="flex items-center justify-between gap-2">

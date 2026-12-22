@@ -68,7 +68,7 @@ export const LayerDrawer: React.FC<LayerDrawerProps> = ({
   return (
     <aside
       aria-label="Map Layer Drawer"
-      className="absolute top-4 left-4 z-[1000] w-80 max-h-[calc(100vh-100px)] flex flex-col rounded-xl border border-ink-border bg-white/95 shadow-md backdrop-blur-xs transition-all overflow-hidden"
+      className="absolute left-3 top-3 sm:left-4 sm:top-4 z-[1000] w-[calc(100vw-1.5rem)] sm:w-80 max-h-[calc(100dvh-140px)] sm:max-h-[calc(100vh-100px)] flex flex-col rounded-xl border border-ink-border bg-white/95 shadow-md backdrop-blur-xs transition-all overflow-hidden"
     >
       {/* Drawer Header */}
       <div className="flex items-center justify-between border-b border-stone-200 px-4 py-3 bg-stone-50/70">

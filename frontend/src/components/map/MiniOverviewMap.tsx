@@ -48,7 +48,7 @@ export const MiniOverviewMap: React.FC<MiniOverviewMapProps> = ({
   const centerLng = (bounds[0] + bounds[2]) / 2;
 
   return (
-    <div className="relative h-[440px] w-full overflow-hidden rounded-xl border border-ink-border bg-stone-100 shadow-xs">
+    <div className="relative h-[300px] sm:h-[440px] w-full overflow-hidden rounded-xl border border-ink-border bg-stone-100 shadow-xs">
       <MapContainer
         center={[centerLat, centerLng]}
         zoom={11}

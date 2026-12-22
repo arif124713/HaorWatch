@@ -37,7 +37,7 @@ export const FeatureInspector: React.FC<FeatureInspectorProps> = ({
     <div
       role="region"
       aria-label="Inspected Feature Details"
-      className="absolute bottom-6 right-6 z-[1000] w-80 rounded-xl border border-ink-border bg-white/95 p-4 shadow-md backdrop-blur-xs animate-in fade-in slide-in-from-bottom-2 duration-150"
+      className="absolute bottom-3 left-3 right-3 sm:left-auto sm:bottom-6 sm:right-6 z-[1000] sm:w-80 max-h-[45dvh] overflow-y-auto rounded-xl border border-ink-border bg-white/95 p-4 shadow-md backdrop-blur-xs animate-in fade-in slide-in-from-bottom-2 duration-150"
     >
       <div className="flex items-start justify-between gap-2 border-b border-stone-100 pb-2.5">
         <div>

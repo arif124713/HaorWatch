@@ -126,7 +126,7 @@ export const ChangePage: React.FC = () => {
   }
 
   const selectClass =
-    'h-9 w-full max-w-xs rounded-lg border border-ink-border bg-white px-2 text-xs font-semibold shadow-2xs';
+    'h-9 w-full min-w-0 rounded-lg border border-ink-border bg-white px-2 text-xs font-semibold shadow-2xs sm:max-w-xs';
 
   return (
     <div className="space-y-5 animate-fade-in">
@@ -143,7 +143,7 @@ export const ChangePage: React.FC = () => {
       </header>
 
       <section aria-label="Comparison controls" className="flex flex-wrap items-end gap-3 rounded-lg border border-ink-border bg-white p-4 shadow-xs">
-        <label className="text-xs font-semibold text-ink">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-semibold text-ink sm:flex-none">
           Earlier observation
           <select className={selectClass} value={earlierId} onChange={(e) => setEarlierId(e.target.value)} aria-label="Earlier observation">
             {completed.map((a) => (
@@ -153,7 +153,7 @@ export const ChangePage: React.FC = () => {
             ))}
           </select>
         </label>
-        <label className="text-xs font-semibold text-ink">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-semibold text-ink sm:flex-none">
           Later observation
           <select className={selectClass} value={laterId} onChange={(e) => setLaterId(e.target.value)} aria-label="Later observation">
             {completed.map((a) => (

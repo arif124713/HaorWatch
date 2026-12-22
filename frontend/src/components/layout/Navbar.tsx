@@ -79,7 +79,7 @@ export const Navbar: React.FC = () => {
             to={item.to}
             viewTransition
             className={({ isActive }) =>
-              `h-8.5 shrink-0 rounded-lg px-3.5 flex items-center justify-center text-xs font-semibold transition-all duration-200 ${
+              `h-9 shrink-0 whitespace-nowrap rounded-lg px-3.5 flex items-center justify-center text-xs font-semibold transition-all duration-200 ${
                 isActive
                   ? 'bg-stone-100 text-ink font-bold shadow-2xs border border-stone-200'
                   : 'text-ink-muted hover:text-ink hover:bg-stone-50'

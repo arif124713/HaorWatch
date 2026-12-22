@@ -259,7 +259,7 @@ export const MapExplorerPage: React.FC = () => {
   if (isAnalysisLoading || isCatalogueLoading) {
     return (
       <div className="relative h-full w-full bg-stone-100 flex items-center justify-center">
-        <div className="absolute top-4 left-4 z-10 w-80 space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-sm">
+        <div className="absolute top-3 left-3 sm:top-4 sm:left-4 z-10 w-[calc(100vw-1.5rem)] sm:w-80 space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-sm">
           <Skeleton className="h-6 w-32" />
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-10 w-full" />
@@ -365,7 +365,7 @@ export const MapExplorerPage: React.FC = () => {
       />
 
       {/* 3. Top-Right Floating Controls (Basemap Switcher & Method Compare) */}
-      <div className="absolute top-4 right-4 z-[1000] flex flex-wrap items-center gap-2.5">
+      <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-[1000] flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-end gap-2 sm:gap-2.5">
         <MethodComparisonBar
           isCompareMode={isCompareMode}
           onToggleCompare={handleToggleCompare}

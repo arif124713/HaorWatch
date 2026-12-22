@@ -86,7 +86,7 @@ export const ComparisonMap: React.FC<ComparisonMapProps> = ({
     `<div class="text-xs text-stone-600 mt-0.5">Area: <strong>${formatArea(area)}</strong></div></div>`;
 
   return (
-    <div ref={containerRef} className="relative h-[480px] w-full overflow-hidden rounded-lg border border-ink-border bg-stone-100">
+    <div ref={containerRef} className="relative h-[340px] sm:h-[480px] w-full overflow-hidden rounded-lg border border-ink-border bg-stone-100">
       <MapContainer center={[centerLat, centerLng]} zoom={11} attributionControl={false} className="h-full w-full">
         <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19} />
         <BoundsFitter bounds={bounds} />

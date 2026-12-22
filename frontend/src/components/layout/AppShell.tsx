@@ -9,14 +9,16 @@ export const AppShell: React.FC = () => {
   const isMapRoute = location.pathname === '/map';
 
   return (
-    <div className="flex min-h-screen flex-col bg-canvas text-ink font-sans">
+    <div className={`flex flex-col bg-canvas text-ink font-sans ${isMapRoute ? 'h-dvh' : 'min-h-dvh'}`}>
       <Navbar />
       <DemoModeBanner />
       {isMapRoute ? (
-        // Full-bleed cartographic canvas without container padding or page scroll
+        // Full-bleed cartographic canvas: flex-1 + min-h-0 so the map always
+        // fits the remaining viewport height (nav/banner heights vary by
+        // breakpoint and demo-mode banner), on desktop and mobile alike.
         <main
           key={location.pathname}
-          className="h-[calc(100vh-64px)] sm:h-[calc(100vh-70px)] w-full overflow-hidden relative animate-tab-switch motion-reduce:animate-none"
+          className="flex min-h-0 flex-1 flex-col w-full overflow-hidden relative animate-tab-switch motion-reduce:animate-none"
         >
           <Outlet />
         </main>

@@ -99,7 +99,7 @@ export const ExposurePage: React.FC = () => {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          <div className="relative h-[440px] w-full overflow-hidden rounded-lg border border-ink-border bg-stone-100">
+          <div className="relative h-[320px] sm:h-[440px] w-full overflow-hidden rounded-lg border border-ink-border bg-stone-100">
             <MapContainer center={[centerLat, centerLng]} zoom={11} attributionControl={false} className="h-full w-full">
               <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19} />
               <BoundsFitter bounds={bounds} />

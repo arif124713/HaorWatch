@@ -103,7 +103,7 @@ export const ReportPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setLanguage('bn')}
-              className={`h-7.5 px-3.5 flex items-center justify-center rounded-md text-xs font-bold transition-all duration-200 ${
+              className={`h-8 px-3.5 flex items-center justify-center rounded-md text-xs font-bold transition-all duration-200 ${
                 language === 'bn'
                   ? 'bg-white text-ink shadow-xs border border-stone-200/70'
                   : 'text-stone-500 hover:text-ink hover:bg-white/50'
@@ -114,7 +114,7 @@ export const ReportPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setLanguage('en')}
-              className={`h-7.5 px-3.5 flex items-center justify-center rounded-md text-xs font-bold transition-all duration-200 ${
+              className={`h-8 px-3.5 flex items-center justify-center rounded-md text-xs font-bold transition-all duration-200 ${
                 language === 'en'
                   ? 'bg-white text-ink shadow-xs border border-stone-200/70'
                   : 'text-stone-500 hover:text-ink hover:bg-white/50'

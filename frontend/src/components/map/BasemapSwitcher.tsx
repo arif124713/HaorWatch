@@ -21,7 +21,7 @@ export const BasemapSwitcher: React.FC<BasemapSwitcherProps> = ({
       <button
         type="button"
         onClick={() => onChange('atlas')}
-        className={`h-7.5 flex items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-all duration-200 ${
+        className={`h-8 flex items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-all duration-200 ${
           currentBasemap === 'atlas'
             ? 'bg-stone-100 text-ink shadow-2xs font-bold'
             : 'text-ink-muted hover:text-ink hover:bg-stone-50'
@@ -35,7 +35,7 @@ export const BasemapSwitcher: React.FC<BasemapSwitcherProps> = ({
       <button
         type="button"
         onClick={() => onChange('satellite')}
-        className={`h-7.5 flex items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-all duration-200 ${
+        className={`h-8 flex items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-all duration-200 ${
           currentBasemap === 'satellite'
             ? 'bg-stone-100 text-ink shadow-2xs font-bold'
             : 'text-ink-muted hover:text-ink hover:bg-stone-50'
