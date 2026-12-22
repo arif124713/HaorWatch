@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,6 +27,19 @@ class Settings(BaseSettings):
     permanent_water_occurrence_threshold: float = 95.0
     # ESA WorldCover class IDs treated as mapped (non-crop-specific) cropland.
     agricultural_class_ids: str = "40"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _normalize_database_url(cls, value):
+        """Hosted Postgres providers (Railway/Render) hand out bare
+        `postgres://` / `postgresql://` URLs; the app uses the psycopg3
+        driver (`postgresql+psycopg`), so normalise explicitly."""
+        if isinstance(value, str):
+            if value.startswith("postgres://"):
+                return "postgresql+psycopg://" + value[len("postgres://"):]
+            if value.startswith("postgresql://"):
+                return "postgresql+psycopg://" + value[len("postgresql://"):]
+        return value
 
     google_earth_engine_project: str = ""
     copernicus_client_id: str = ""
