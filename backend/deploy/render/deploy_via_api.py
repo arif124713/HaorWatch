@@ -80,25 +80,33 @@ def main() -> int:
 
     # --- database (free PostgreSQL 16; PostGIS via CREATE EXTENSION) ---
     db = _find(_get(client, "/postgres", ownerId=owner_id, limit=20), DB_NAME)
+    connection_string = None
     if db is None:
         print(f"creating free PostgreSQL '{DB_NAME}' ...")
-        db = _post(client, "/postgres", {
+        created = _post(client, "/postgres", {
             "name": DB_NAME, "ownerId": owner_id, "plan": "free",
-            "region": REGION, "postgresVersion": "16",
+            "region": REGION, "version": "16",
         })
-        if isinstance(db, dict) and "id" not in db and "postgres" in db:
-            db = db["postgres"]
+        # The connection string is only returned in the CREATE response;
+        # later GETs omit it. Capture it before anything else.
+        record = created.get("postgres", created) if isinstance(created, dict) else created
+        connection_string = record.get("connectionString")
+        db = record
     db_id = db["id"]
-    for _ in range(30):
-        detail = _get(client, f"/postgres/{db_id}")
-        record = detail.get("postgres", detail) if isinstance(detail, dict) else detail
-        if record.get("connectionString"):
-            db = record
-            break
-        time.sleep(10)
-    connection_string = db.get("connectionString")
     if not connection_string:
-        raise SystemExit("Could not obtain the database connection string.")
+        for _ in range(30):
+            detail = _get(client, f"/postgres/{db_id}")
+            record = detail.get("postgres", detail) if isinstance(detail, dict) else detail
+            if record.get("connectionString"):
+                connection_string = record["connectionString"]
+                break
+            time.sleep(10)
+    # The Render API does not return connection strings; the dashboard shows
+    # the internal connection string on the database page. Accept it via env.
+    connection_string = os.environ.get("RENDER_DB_CONNECTION_STRING") or connection_string
+    if not connection_string:
+        print("WARNING: no database connection string yet "
+              "(set RENDER_DB_CONNECTION_STRING from the DB page and re-run).")
     print(f"database ready: {DB_NAME} ({db_id})")
 
     # --- web service (free Docker) ---
@@ -115,8 +123,11 @@ def main() -> int:
             "serviceDetails": {
                 "runtime": "docker",
                 "region": REGION,
-                "dockerfilePath": "./Dockerfile",
-                "dockerContext": "backend",
+                "envSpecificDetails": {
+                    "dockerContext": "backend",
+                    "dockerfilePath": "./backend/Dockerfile",
+                    "dockerCommand": "",
+                },
                 "healthCheckPath": "/api/v1/health",
                 "plan": "free",
             },
@@ -125,9 +136,21 @@ def main() -> int:
     service_id = service["id"]
     print(f"service: {SERVICE_NAME} ({service_id})")
 
+    # Repair/confirm Docker build settings (context must be backend/, where
+    # the Dockerfile lives). Without this Render builds from the repo root
+    # and fails to find ./Dockerfile.
+    patch = client.patch(
+        f"{API}/services/{service_id}",
+        json={"serviceDetails": {"envSpecificDetails": {
+            "dockerContext": "backend", "dockerfilePath": "./backend/Dockerfile", "dockerCommand": "",
+        }}},
+    )
+    if patch.status_code >= 400:
+        raise SystemExit(f"patching service failed ({patch.status_code}): {patch.text[:400]}")
+    print("docker build settings confirmed (context=backend, dockerfile=./Dockerfile)")
+
     local_env = _read_env(BACKEND_ENV)
-    env_vars = [
-        {"key": "DATABASE_URL", "value": connection_string},
+    env_vars = ([{"key": "DATABASE_URL", "value": connection_string}] if connection_string else []) + [
         {"key": "CORS_ORIGINS", "value": "https://haorwatch.vercel.app,http://localhost:5173,http://127.0.0.1:5173"},
         {"key": "DEFAULT_STUDY_AREA_SLUG", "value": local_env.get("DEFAULT_STUDY_AREA_SLUG", "hakaluki-haor")},
     ]
