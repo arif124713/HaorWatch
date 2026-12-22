@@ -56,9 +56,21 @@ export const ChangePage: React.FC = () => {
   const earlier = completed.find((a) => a.id === earlierId);
   const later = completed.find((a) => a.id === laterId);
 
+  const earlierRef = earlier?.observation_end ?? earlier?.observation_start ?? null;
+  const laterRef = later?.observation_end ?? later?.observation_start ?? null;
+  const temporalOrderInvalid =
+    !!earlierRef && !!laterRef && new Date(laterRef).getTime() <= new Date(earlierRef).getTime();
+
   async function handleCompare() {
     if (!earlierId || !laterId || earlierId === laterId) {
       setRunError('Select two different completed observations.');
+      return;
+    }
+    if (earlierRef && laterRef && new Date(laterRef).getTime() <= new Date(earlierRef).getTime()) {
+      setRunError(
+        `These observations share the same timestamp (${formatDate(laterRef)}). ` +
+        'Change detection needs a strictly later observation — process another date window from the Overview first.',
+      );
       return;
     }
     let operatorKey = localStorage.getItem(OPERATOR_KEY_STORAGE) || '';
@@ -136,7 +148,7 @@ export const ChangePage: React.FC = () => {
           <select className={selectClass} value={earlierId} onChange={(e) => setEarlierId(e.target.value)} aria-label="Earlier observation">
             {completed.map((a) => (
               <option key={a.id} value={a.id}>
-                {formatDate(a.observation_end ?? a.observation_start)} — {a.analysis_label}
+                {formatDate(a.observation_end ?? a.observation_start)} — {a.analysis_label} ({a.id.slice(0, 8)})
               </option>
             ))}
           </select>
@@ -146,7 +158,7 @@ export const ChangePage: React.FC = () => {
           <select className={selectClass} value={laterId} onChange={(e) => setLaterId(e.target.value)} aria-label="Later observation">
             {completed.map((a) => (
               <option key={a.id} value={a.id}>
-                {formatDate(a.observation_end ?? a.observation_start)} — {a.analysis_label}
+                {formatDate(a.observation_end ?? a.observation_start)} — {a.analysis_label} ({a.id.slice(0, 8)})
               </option>
             ))}
           </select>
@@ -154,7 +166,8 @@ export const ChangePage: React.FC = () => {
         <button
           type="button"
           onClick={handleCompare}
-          disabled={running || !earlierId || !laterId}
+          disabled={running || !earlierId || !laterId || temporalOrderInvalid}
+          title={temporalOrderInvalid ? 'The later observation must be strictly after the earlier one' : undefined}
           className="inline-flex h-9 items-center gap-2 rounded-lg bg-haor-600 px-4 text-xs font-bold text-white shadow-2xs hover:bg-haor-700 disabled:opacity-50"
         >
           <Play className="h-3.5 w-3.5" aria-hidden />
@@ -174,6 +187,17 @@ export const ChangePage: React.FC = () => {
           ))}
         </div>
       </section>
+
+      {temporalOrderInvalid && (
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span>
+            Both selected runs share the same observation timestamp ({formatDate(laterRef)}), so no
+            temporal change can be computed between them. Process a different date window from the
+            Overview to create a comparable observation. The Earlier/Later/Swipe views below still work.
+          </span>
+        </div>
+      )}
 
       {runError && (
         <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900">
@@ -230,11 +254,24 @@ export const ChangePage: React.FC = () => {
             )}
           </aside>
         </div>
+      ) : earlierId && laterId && mode !== 'change' ? (
+        <ComparisonMap
+          bounds={bounds}
+          mode={mode}
+          earlierId={earlierId}
+          laterId={laterId}
+          changeLayers={[]}
+          earlierLabel={formatDate(earlierRef)}
+          laterLabel={formatDate(laterRef)}
+        />
       ) : (
         <div className="rounded-lg border border-dashed border-stone-300 bg-white p-8 text-center text-sm text-ink-muted">
-          Select two observations and run the comparison. Earlier and later flood extents are each at
-          most one agreement away from the latest analysis
-          {earlier && later ? ` (${formatDate(earlier.observation_end)} → ${formatDate(later.observation_end)})` : ''}.
+          {temporalOrderInvalid
+            ? 'Run the comparison after processing a later observation window. The Earlier, Later and Swipe views work immediately with the selected runs.'
+            : 'Select two observations and run the comparison to compute change categories. Earlier, Later and Swipe views are available without running a comparison.'}
+          {earlier && later && !temporalOrderInvalid
+            ? ` (${formatDate(earlier.observation_end)} → ${formatDate(later.observation_end)})`
+            : ''}
         </div>
       )}
     </div>

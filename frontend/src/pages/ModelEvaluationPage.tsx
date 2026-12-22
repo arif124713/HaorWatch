@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { useLatestAnalysis, useEvaluationMetrics } from '../hooks/useHaorWatch';
 import { STUDY_AREA_SLUG } from '../lib/config';
 import { formatValidationStatus, formatDate } from '../lib/formatters';
@@ -83,10 +84,24 @@ export const ModelEvaluationPage: React.FC = () => {
           <p className="mt-2 text-sm text-ink-muted leading-relaxed max-w-md mx-auto">
             No held-out benchmark evaluation metrics were calculated or recorded for this analysis run.
             To maintain strict scientific integrity, placeholder scores or zeros are never displayed.
+            Model–baseline agreement is never substituted for ground-truth accuracy.
+          </p>
+          <p className="mt-2 text-xs text-ink-muted leading-relaxed max-w-md mx-auto">
+            The U-Net bundle used for this run has no linked held-out Sen1Floods11 evaluation
+            persisted to it yet. Runs produced with a registered evaluation bundle will show
+            IoU, F1, precision, recall and confusion matrices here.
           </p>
           <div className="mt-5 inline-flex items-center gap-2 rounded-lg border border-stone-200 bg-stone-50 px-3.5 py-1.5 text-xs font-semibold text-stone-700">
             <AlertCircle className="h-4 w-4 text-stone-400" />
-            <span>Validation status: <strong>not_available</strong></span>
+            <span>Validation status: <strong>{formatValidationStatus(metrics?.validation_status).label}</strong></span>
+          </div>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Link to="/methodology" className="rounded-lg border border-ink-border bg-white px-3 py-1.5 text-xs font-bold text-ink shadow-2xs hover:bg-stone-50">
+              Read the methodology
+            </Link>
+            <Link to="/map" className="rounded-lg bg-haor-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-haor-700">
+              Open the map
+            </Link>
           </div>
         </div>
       </div>
@@ -286,6 +301,14 @@ export const ModelEvaluationPage: React.FC = () => {
             Documented Scientific Limitations & Caveats
           </h3>
         </div>
+
+        {metrics.limitations.length > 0 && (
+          <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-ink-muted">
+            {metrics.limitations.map((lim, idx) => (
+              <li key={idx}>{lim}</li>
+            ))}
+          </ul>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           <div className="flex flex-col justify-between rounded-xl border border-stone-200/80 bg-stone-50/70 p-5 shadow-2xs">
